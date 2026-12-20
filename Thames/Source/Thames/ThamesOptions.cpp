@@ -39,6 +39,7 @@ void FThamesOptions::Read()
     bIsolatePeople=bTest&&FParse::Param(Args,TEXT("THIsolatePeople"));
     bIsolateWheel=bTest&&FParse::Param(Args,TEXT("THIsolateWheel"));
     bAuditShadows=bTest&&FParse::Param(Args,TEXT("THAuditShadow"));
+    bLegacyVegetation=FParse::Param(Args,TEXT("THLegacyVegetation"));
     FString Profile;
     if(bTest&&FParse::Param(Args,TEXT("THPersistence"))&&FParse::Value(Args,TEXT("UserDir="),Profile))
     {
@@ -147,6 +148,7 @@ void FThamesOptions::Apply(APlayerController* PC,bool Resize)
     Number(TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayDirectional"),Photo?6:3);
     Number(TEXT("r.Shadow.Virtual.SMRT.RayCountLocal"),Photo?4:1);
     Number(TEXT("r.Shadow.Virtual.MaxPhysicalPages"),Photo?2304:1472);
+    if(!bLegacyVegetation)Number(TEXT("r.Shadow.Virtual.Clipmap.WPODisableDistance.LodBias"),Photo?3:2);
     Number(TEXT("r.DynamicGlobalIlluminationMethod"),EnableGI?1:0);
     Number(TEXT("r.ReflectionMethod"),Reflect?1:2);
     Number(TEXT("r.Lumen.DiffuseIndirect.Allow"),EnableGI?1:0);

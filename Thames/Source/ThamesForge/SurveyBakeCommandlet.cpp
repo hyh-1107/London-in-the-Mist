@@ -126,6 +126,11 @@ int32 USurveyBakeCommandlet::Main(const FString& Params)
     if(Task==TEXT("Shaders"))Ok=BakeShaders();
     if(Task==TEXT("Geometry"))Ok=BakeGeometry();
     if(Task==TEXT("Map"))Ok=BakeMap();
+    if(Task==TEXT("Kensington"))
+    {
+        bForce=true;
+        Ok=BakeKensingtonSurfaces()&&BakeGeometry();
+    }
     // BAKE_PASSES
     FAssetCompilingManager::Get().FinishAllCompilation();
     if(GShaderCompilingManager)GShaderCompilingManager->FinishAllCompilation();

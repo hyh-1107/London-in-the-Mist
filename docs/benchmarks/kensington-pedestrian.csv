@@ -1,0 +1,71 @@
+name,samples,max_step_m,max_offset_m,errors
+District west,723,0.04128,0.00195,0
+Circle east,780,0.042,0.00804,0
+Piccadilly west,1232,0.05065,0.00195,0
+Piccadilly east,1207,0.05065,0.00195,0
+Museum connection,252,0.042,0.00804,0
+Station,7507,0.07257,0,0
+Gardens,13139,0.00408,0,0
+Imperial,1059,0.00317,0,0
+Bayswater,6336,0.02731,0,0
+Arcade -3,448,0.08272,0,0
+Arcade 0,448,0.07256,0,0
+Arcade 3,448,0.09346,0,0
+Bridge 0.15,1477,0.00884,0.00926,0
+Bridge 0.5,1477,0.0337,0.09009,0
+Bridge 0.85,1477,0.00879,0.14537,0
+Imperial lane -1,114,0.0331,0.0,0
+Imperial lane 1,114,0.05345,0.02035,0
+museum-stairs 1,184,0.03206,0,0
+tower-steps 1,36,0.05931,0,0
+tower-steps 2,36,0.05759,0,0
+tower-steps 3,36,0.06284,0,0
+tower-steps 4,36,0.06984,0,0
+threshold 1,24,0.00359,0,0
+threshold 2,23,0.135,0,0
+threshold 3,23,0.135,0,0
+gate 2,40,0,0,0
+gate 3,40,0,0,0
+gate 4,40,0,0,0
+gate 5,40,0,0,0
+gate 6,40,0,0,0
+second escalator,460,0.05065,0.0,0
+entry 0 side -1,152,0.04605,0,0
+entry 0 side 1,152,0.04605,0,0
+entry 8.1 side -1,152,0.04685,0,0
+entry 8.1 side 1,152,0.04685,0,0
+District west return,723,0.04128,0.00195,0
+Circle east return,780,0.042,0.00804,0
+Piccadilly west return,1232,0.05065,0.00195,0
+Piccadilly east return,1207,0.05065,0.00195,0
+Museum connection return,252,0.042,0.00804,0
+Station return,7507,0.07257,0,0
+Gardens return,13139,0.00408,0,0
+Imperial return,1059,0.00317,0,0
+Bayswater return,6336,0.02731,0,0
+Arcade -3 return,448,0.08272,0,0
+Arcade 0 return,448,0.07256,0,0
+Arcade 3 return,448,0.09346,0,0
+Bridge 0.15 return,1477,0.00884,0.00926,0
+Bridge 0.5 return,1477,0.0337,0.09009,0
+Bridge 0.85 return,1477,0.14636,0.14508,0
+Imperial lane -1 return,114,0.0331,0.0,0
+Imperial lane 1 return,114,0.0331,0.05246,0
+museum-stairs 1 return,184,0.03206,0,0
+tower-steps 1 return,36,0.05931,0,0
+tower-steps 2 return,36,0.05759,0,0
+tower-steps 3 return,36,0.06284,0,0
+tower-steps 4 return,36,0.06984,0,0
+threshold 1 return,24,0.00359,0,0
+threshold 2 return,23,0.135,0,0
+threshold 3 return,23,0.135,0,0
+gate 2 return,40,0,0,0
+gate 3 return,40,0,0,0
+gate 4 return,40,0,0,0
+gate 5 return,40,0,0,0
+gate 6 return,40,0,0,0
+second escalator return,460,0.05065,0.0,0
+entry 0 side -1 return,152,0.04605,0,0
+entry 0 side 1 return,152,0.04605,0,0
+entry 8.1 side -1 return,152,0.04685,0,0
+entry 8.1 side 1 return,152,0.04685,0,0

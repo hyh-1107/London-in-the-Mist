@@ -4,6 +4,7 @@
 #include "ThamesDistrict.generated.h"
 
 class UStaticMesh;
+class UStaticMeshComponent;
 class UTextureCube;
 class UMaterialParameterCollection;
 
@@ -21,6 +22,15 @@ public:
     UPROPERTY(VisibleAnywhere, Category="London")
     FName SurveyId;
     virtual void BeginPlay() override;
+    void SetWalkVegetation(bool bEnable);
+private:
+    struct FVegetationRange
+    {
+        TWeakObjectPtr<UStaticMeshComponent> Mesh;
+        int32 Wind=0,Start=0,End=0;
+    };
+    TArray<FVegetationRange> AuthoredRanges;
+    bool bWalkVegetation=false;
 };
 
 /** Soft references allow the cooker to discover resources without loading every moving model at startup. */

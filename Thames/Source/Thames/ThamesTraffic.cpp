@@ -58,6 +58,16 @@ bool FThamesLife::OpenDrivers()
 }
 bool FThamesLife::VehicleOverlap(const FVector& Q,const FVector& From,double Shoulder) const
 {
+    for(const FTransform& T:WestCars)
+    {
+        auto Clearance=[&](const FVector& Point)
+        {
+            const FVector P=T.InverseTransformPositionNoScale(Point);
+            if(P.Z< -150.||P.Z>170.)return 10000.;
+            return FMath::Max(FMath::Abs(P.X)-96.,FMath::Abs(P.Y)-236.);
+        };
+        if(Clearance(Q)<Shoulder&&Clearance(Q)<=Clearance(From))return true;
+    }
     for(const FDriver& D:Drivers)
     {
         if(D.bSilent||!WithinGreen(Tracks[D.Root].GetLocation()))continue;

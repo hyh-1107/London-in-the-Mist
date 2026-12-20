@@ -24,7 +24,7 @@ struct FGeo
     bool ReadFile()
     {
         TArray<uint8> Bytes;
-        const FString PathBin=File(TEXT("build/mesh/")+Id+TEXT(".bin"));
+        const FString PathBin=File((Task==TEXT("Kensington")?TEXT("build/kensington/mesh/"):TEXT("build/mesh/"))+Id+TEXT(".bin"));
         if(!FFileHelper::LoadFileToArray(Bytes,*PathBin)||Bytes.Num()<16)return false;
         const uint32* H=reinterpret_cast<const uint32*>(Bytes.GetData());
         if(H[0]!=MeshMagic)return false;
@@ -104,7 +104,7 @@ struct FGeo
             const FList& Slot=Section->AsArray();
             FString Type=Slot[0]->AsString();
             int32 Count=static_cast<int32>(Slot[1]->AsNumber());
-            UMaterialInterface* M=bWalk?UMaterial::GetDefaultMaterial(MD_Surface):Get<UMaterialInterface>(FString(TEXT("/Game/Thames/Surfaces/M_"))+Type);
+            UMaterialInterface* M=bWalk?UMaterial::GetDefaultMaterial(MD_Surface):Get<UMaterialInterface>(FString(Task==TEXT("Kensington")?TEXT("/Game/Kensington/M_"):TEXT("/Game/Thames/Surfaces/M_"))+Type);
             if(!M||Count<1||w+Count*3>Wedges)return false;
             const FName Name(Type);
             int32 MaterialIndex=Mesh->GetStaticMaterials().Add(FStaticMaterial(M,Name,Name));
@@ -180,6 +180,8 @@ static bool FlushGeo(TArray<FGeo>& Batch)
 bool BakeGeometry()
 {
     FString Set=TEXT("pilot");FParse::Value(*Options,TEXT("Set="),Set);
+    const bool District=Task==TEXT("Kensington");
+    if(District)Set=TEXT("kensington");
     FDoc Doc=Read(FString(TEXT("build/"))+Set+TEXT("/geometry.json"));if(!Doc)return false;
     const FList& Meshes=Doc->GetArrayField(TEXT("meshes"));
     int32 First=0,Limit=INT_MAX,Budget=250000,BatchCount=46;
@@ -194,7 +196,7 @@ bool BakeGeometry()
         FGeo B;
         B.Def=Meshes[i]->AsObject();
         B.Id=B.Def->GetStringField(TEXT("id"));
-        B.Path=FString(TEXT("/Game/Thames/Mesh/"))+B.Id.Mid(2,2)+TEXT("/")+B.Id;
+        B.Path=District?FString(TEXT("/Game/Kensington/Mesh/"))+B.Id:FString(TEXT("/Game/Thames/Mesh/"))+B.Id.Mid(2,2)+TEXT("/")+B.Id;
         if(!Only.IsEmpty()&&!B.Id.StartsWith(Only))continue;
         if(!bForce&&FPackageName::DoesPackageExist(B.Path)){Skipped++;continue;}
         if(!B.ReadFile())

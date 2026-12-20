@@ -30,7 +30,10 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Crc.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
+#include "Async/Async.h"
 
 namespace ThamesAtmos
 {
@@ -104,6 +107,8 @@ bool FThamesLife::Open(UWorld* W,FThamesOptions& O)
     TMap<FString,TSoftObjectPtr<UStaticMesh>> Assets;
     for(auto& Mesh:Host->Movables)Assets.Add(Mesh.ToSoftObjectPath().GetAssetName(),Mesh);
     using FS=FThamesSurvey;
+    const bool bJsonLights=FParse::Param(FCommandLine::Get(),TEXT("THJsonLights"));
+    auto LightingRead=Async(EAsyncExecution::ThreadPool, [bJsonLights] { return FThamesLighting::Load(bJsonLights); });
     const auto Life=FS::Read(TEXT("Population.json"));
     if(!Life)return false;
     NumFrames=Life->GetIntegerField(TEXT("frames"));TickRate=24.f/Life->GetNumberField(TEXT("stride"));
@@ -254,57 +259,29 @@ bool FThamesLife::Open(UWorld* W,FThamesOptions& O)
             Lamps.Add(L);
         }
     }
-    const auto Lighting=FS::Read(TEXT("Lights.json"));if(!Lighting)return false;
-    const TArray<TSharedPtr<FJsonValue>>* Planes=nullptr;
-    if(Lighting->TryGetArrayField(TEXT("displays"),Planes))
+    const double WaitStart=FPlatformTime::Seconds();
+    auto Lighting=LightingRead.Consume();
+    if(!Lighting)return false;
+    const double WaitMs=(FPlatformTime::Seconds()-WaitStart)*1000.;
+    Displays=MoveTemp(Lighting->Displays);
+    if(Lighting->bHasDisplays)
     {
-        for(const auto& Val:*Planes)
-        {
-            const auto& V=Val->AsArray();
-            if(V.Num()!=7)continue;
-            FShopPlane D;
-            D.Where=FVector(V[0]->AsNumber(),V[1]->AsNumber(),V[2]->AsNumber());
-            D.Normal=FVector(V[3]->AsNumber(),V[4]->AsNumber(),0.).GetSafeNormal();
-            D.HalfWidth=V[5]->AsNumber();
-            D.Id=V[6]->AsNumber();
-            if(D.HalfWidth>16. && !D.Normal.ContainsNaN() && !D.Where.ContainsNaN())Displays.Add(D);
-        }
         PlateTarget=LoadObject<UTextureRenderTarget2D>(nullptr,TEXT("/Game/Thames/Surfaces/RT_ShopWindow.RT_ShopWindow"));
         UE_LOG(LogTemp,Display,TEXT("THAMES_GLAZING panels=%d renderTarget=%d"),Displays.Num(),int32(PlateTarget.IsValid()));
     }
-    for(const auto& Val:Lighting->GetArrayField(TEXT("fixtures")))
+    Lamps.Reserve(Lamps.Num()+Lighting->Fixtures.Num());
+    for(auto& Spec:Lighting->Fixtures)
     {
-        auto& Item=Val->AsObject();FPractical P;
-        const FString Mode=Item->GetStringField(TEXT("kind"));
-        P.Type=(Mode==TEXT("AREA"))?1:(Mode==TEXT("SPOT"))?2:0;
-        auto C=FS::V(Item->GetArrayField(TEXT("color")));P.Colour=FLinearColor(C.X,C.Y,C.Z);
-        P.Power=Item->GetNumberField(TEXT("watts"));P.bEvening=Item->GetBoolField(TEXT("night"));
-        const FString Fixture=Item->GetStringField(TEXT("name"));
-        P.bShop=Fixture.StartsWith(TEXT("Hospitality"))||Fixture.StartsWith(TEXT("Café"))||Fixture.StartsWith(TEXT("Saloon"));
-        P.bStreet=Fixture.StartsWith(TEXT("Pavement"))||Fixture.StartsWith(TEXT("Sturgeon"))||Fixture.StartsWith(TEXT("Pier light"));
-        P.bBridge=Fixture.StartsWith(TEXT("Arch "));
-        P.bFascia=Fixture.Contains(TEXT("Red Lion"))||Fixture.Contains(TEXT("fascia"));
-        P.bSconce=Fixture.Contains(TEXT("Pub • wall"))||Fixture.Contains(TEXT("Pub • threshold"));
-        P.bArcade=P.bShop&&Fixture.Contains(TEXT("Bridge Street •"));
-        P.bLibrary=P.bShop&&!P.bArcade&&Fixture.Contains(TEXT("Bridge Street"));
-        P.bCanopy=P.bShop&&Fixture.Contains(TEXT("Arcade"));
-        P.bDisplay=P.bShop&&Fixture.Contains(TEXT("display"));
-        P.bDeepCase=P.bDisplay&&Fixture.StartsWith(TEXT("Hospitality | Embankment display |"));
-        P.bCrown=P.bShop&&Fixture.Contains(TEXT("fascia"));
-        P.bClock=Fixture.StartsWith(TEXT("Clock chamber"))||Fixture.StartsWith(TEXT("Clock & Palace"));
-        P.bPalace=P.bClock||Fixture.StartsWith(TEXT("Flood • Victoria"))||Fixture.StartsWith(TEXT("Terrace • warm"));
-        P.bWash=!P.bShop&&P.Type==1&&(P.Power>980||Fixture.Contains(TEXT("Flood"))||Fixture.StartsWith(TEXT("Façade")));
-        P.Radius=Item->GetNumberField(TEXT("radius"));P.Width=Item->GetNumberField(TEXT("w"));P.Height=Item->GetNumberField(TEXT("h"));P.Cone=Item->GetNumberField(TEXT("cone"));
-        const FVector Direction=FS::V(Item->GetArrayField(TEXT("forward")));
-        const FVector Up=FS::V(Item->GetArrayField(TEXT("up")));
-        P.Base=FTransform(FRotationMatrix::MakeFromXZ(Direction,Up).ToQuat(),FS::V(Item->GetArrayField(TEXT("at"))));
-        P.Track=Item->GetIntegerField(TEXT("track"));
+        auto& P=Lamps.AddDefaulted_GetRef();
+        static_cast<FThamesLighting::FFixture&>(P)=MoveTemp(Spec);
         // Fixtures are authored in frame-one world space. The runtime clip might
         // already be part-way through its loop, or follow a corrected lane.
         if(const FTransform* Rest=RestPoses.Find(P.Track))P.Mount=P.Base.GetRelativeTransform(*Rest);
         else P.Track=-1;
-        Lamps.Add(MoveTemp(P));
     }
+    UE_LOG(LogTemp,Display,TEXT("THAMES_LIGHT_LOAD source=%s worker_ms=%.3f wait_ms=%.3f fixtures=%d displays=%d"),
+        Lighting->bFromCache?TEXT("binary"):TEXT("json"),Lighting->LoadMs,WaitMs,Lighting->Fixtures.Num(),Displays.Num());
+    Lighting.Reset();
     bFrozen=FParse::Param(FCommandLine::Get(),TEXT("THStill"));
     FParse::Value(FCommandLine::Get(),TEXT("THTime="),Seconds);
     UE_LOG(LogTemp,Display,TEXT("THAMES_LIFE tracks=%d groups=%d lamps=%d catalogue=%d sky=%d sun=%d MPC=%d"),Tracks.Num(),Companies.Num(),Lamps.Num(),Assets.Num(),Sky.IsValid(),Sun.IsValid(),MPC.IsValid());
@@ -314,25 +291,124 @@ bool FThamesLife::Open(UWorld* W,FThamesOptions& O)
 bool FThamesLife::OpenClips(int32 Expected)
 {
     const FString File=FThamesSurvey::Asset(TEXT("Circulation.bin"));
-    if(!FFileHelper::LoadFileToArray(Keys,*File)||Keys.Num()<8||FMemory::Memcmp(Keys.GetData(),"TCL2",4)!=0)return false;
+    if(Expected<1||Expected>100000)return false;
+    const bool bBuffered=FParse::Param(FCommandLine::Get(),TEXT("THBufferedClips"));
+    const bool bVerify=FParse::Param(FCommandLine::Get(),TEXT("THVerifyClips"));
+    if(bBuffered&&bVerify)return false;
+    // Leave mapped editor assets in their original layout.
+#if WITH_EDITOR
+    if(!bBuffered&&!bVerify)
+    {
+        auto Open=FPlatformFileManager::Get().GetPlatformFile().OpenMappedEx2(*File);
+        if(Open.HasValue())
+        {
+            ClipFile=Open.StealValue();
+            if(ClipFile->GetFileSize()>=8)ClipView.Reset(ClipFile->MapRegion());
+            if(!ClipView)ClipFile.Reset();
+        }
+    }
+#endif
+    TUniquePtr<FArchive> Reader;
+    TArray<uint8> Header;
+    if(!ClipView)
+    {
+        if(bBuffered)
+        {
+            if(!FFileHelper::LoadFileToArray(Keys,*File))return false;
+        }
+        else
+        {
+            Reader.Reset(IFileManager::Get().CreateFileReader(*File));
+            if(!Reader)return false;
+            const int32 HeaderBytes=8+Expected*sizeof(FClip);
+            if(Reader->TotalSize()<=HeaderBytes||Reader->TotalSize()>MAX_int32)return false;
+            Header.SetNumUninitialized(HeaderBytes);
+            Reader->Serialize(Header.GetData(),HeaderBytes);
+            if(Reader->IsError())return false;
+        }
+    }
+    const int64 Bytes=Reader?Reader->TotalSize():(ClipView?ClipView->GetMappedSize():Keys.Num());
+    const uint8* Data=Reader?Header.GetData():ClipData();
+    if(Bytes<8||!Data||FMemory::Memcmp(Data,"TCL2",4)!=0)return false;
     int32 Count=0;
-    FMemory::Memcpy(&Count,Keys.GetData()+4,4);
+    FMemory::Memcpy(&Count,Data+4,4);
     if(Count!=Expected||Count<1||Count>100000)return false;
     static_assert(sizeof(FClip)==20);
     KeyBase=8+Count*sizeof(FClip);
-    if(Keys.Num()<=KeyBase)return false;
+    if(Bytes<=KeyBase||Bytes>MAX_int32)return false;
     Clips.SetNumUninitialized(Count);
-    FMemory::Memcpy(Clips.GetData(),Keys.GetData()+8,Count*sizeof(FClip));
+    FMemory::Memcpy(Clips.GetData(),Data+8,Count*sizeof(FClip));
     int64 Samples=0;
     for(const FClip& C:Clips)
     {
         if(C.Count<2||C.Offset!=Samples||C.Parent<0||C.Parent>=Count||!FMath::IsFinite(C.Period)||C.Period<1)return false;
         Samples+=C.Count;
     }
-    if(Samples*40+KeyBase!=Keys.Num())return false;
+    if(Samples*40+KeyBase!=Bytes)return false;
+    VerifiedKeys=0;
+    ClipBytes=Bytes;
+    if(Reader&&(!ReadCurves(*Reader,bVerify)||!Reader->Close()))return false;
+    if(bVerify&&VerifiedKeys!=Samples)return false;
     Tracks.SetNum(Count);
-    UE_LOG(LogTemp,Display,TEXT("THAMES_CIRCULATION tracks=%d keys=%lld memory=%.2fMiB"),Count,Samples,Keys.Num()/1048576.);
+    UE_LOG(LogTemp,Display,TEXT("THAMES_CIRCULATION tracks=%d keys=%lld memory=%.2fMiB mapped=%d compact=%d"),Count,Samples,ClipBytes/1048576.,int32(ClipView.IsValid()),int32(!Poses.IsEmpty()));
     return true;
+}
+bool FThamesLife::ReadCurves(FArchive& Reader,bool bVerify)
+{
+    TArray<float> Raw,Scratch;
+    TMultiMap<uint32,int32> Index;
+    Poses.Reserve(Clips.Num());
+    Curves.Reserve(Clips.Num()*3);
+    for(const FClip& Clip:Clips)
+    {
+        // The validated total byte count bounds all products below by MAX_int32.
+        const int32 N=int32(Clip.Count);
+        Raw.SetNumUninitialized(N*10,EAllowShrinking::No);
+        Reader.Serialize(Raw.GetData(),Raw.Num()*sizeof(float));
+        if(Reader.IsError())return false;
+        auto Intern=[&](int32 Offset,int32 Width)->FCurve
+        {
+            const float* First=Raw.GetData()+Offset;
+            const int32 Step=Width*sizeof(float);
+            int32 I=1;
+            while(I<N&&!FMemory::Memcmp(First,First+I*10,Step))++I;
+            const bool Constant=I==N;
+            const int32 Size=Constant?Width:N*Width;
+            const int32 Stride=Constant?0:Width;
+            Scratch.SetNumUninitialized(Size,EAllowShrinking::No);
+            for(int32 J=0;J<Size/Width;++J)
+                FMemory::Memcpy(Scratch.GetData()+J*Width,First+J*10,Step);
+            const int32 Bytes=Size*sizeof(float);
+            // A CRC only selects candidates. A collision cannot change a pose.
+            const uint32 Hash=FCrc::MemCrc32(Scratch.GetData(),Bytes);
+            for(auto It=Index.CreateConstKeyIterator(Hash);It;++It)
+            {
+                const auto& Block=Curves[It.Value()];
+                if(Block.Num()==Size&&!FMemory::Memcmp(Scratch.GetData(),Block.GetData(),Bytes))
+                    return {It.Value(),Stride};
+            }
+            const int32 Slot=Curves.Num();
+            Curves.AddDefaulted_GetRef().Append(Scratch);
+            Index.Add(Hash,Slot);
+            return {Slot,Stride};
+        };
+        const FPose Pose={Intern(0,3),Intern(3,4),Intern(7,3)};
+        Poses.Add(Pose);
+        if(bVerify)
+        {
+            for(int32 I=0;I<N;++I)
+            {
+                const float* P=Raw.GetData()+I*10;
+                if(FMemory::Memcmp(CurveAt(Pose.Position,I),P,3*sizeof(float))||
+                   FMemory::Memcmp(CurveAt(Pose.Rotation,I),P+3,4*sizeof(float))||
+                   FMemory::Memcmp(CurveAt(Pose.Scale,I),P+7,3*sizeof(float)))return false;
+                ++VerifiedKeys;
+            }
+        }
+    }
+    ClipBytes=Curves.GetAllocatedSize()+Poses.GetAllocatedSize();
+    for(const auto& Block:Curves)ClipBytes+=Block.GetAllocatedSize();
+    return Reader.Tell()==Reader.TotalSize();
 }
 void FThamesLife::SampleTracks()
 {
@@ -340,7 +416,7 @@ void FThamesLife::SampleTracks()
     if(!NumFrames)return;
     if(!bReplay)
     {
-        const float* Data=reinterpret_cast<const float*>(Keys.GetData()+KeyBase);
+        const float* Data=Poses.IsEmpty()?reinterpret_cast<const float*>(ClipData()+KeyBase):nullptr;
         for(int i=0;i<Clips.Num();++i)
         {
             const auto& Segment=Clips[i];
@@ -362,8 +438,22 @@ void FThamesLife::SampleTracks()
             const uint32 B=(A+1)==Segment.Count?0:A+1;
             auto At=[&](uint32 Index)
             {
-                const float* P=Data+10*(Segment.Offset+Index);
-                return FTransform(FQuat(P[3],P[4],P[5],P[6]).GetNormalized(),FVector(P[0],P[1],P[2]),FVector(P[7],P[8],P[9]));
+                const float* P;
+                const float* Q;
+                const float* S;
+                if(Data)
+                {
+                    P=Data+10*(Segment.Offset+Index);
+                    Q=P+3;S=P+7;
+                }
+                else
+                {
+                    const auto& Pose=Poses[i];
+                    P=CurveAt(Pose.Position,Index);
+                    Q=CurveAt(Pose.Rotation,Index);
+                    S=CurveAt(Pose.Scale,Index);
+                }
+                return FTransform(FQuat(Q[0],Q[1],Q[2],Q[3]).GetNormalized(),FVector(P[0],P[1],P[2]),FVector(S[0],S[1],S[2]));
             };
             FVector Before=Tracks[i].GetLocation();
             if(bCheckMotion&&Segment.Kind==2&&bVisitor)Before-=Deflection[Segment.Parent];
@@ -545,10 +635,11 @@ void FThamesLife::SetWeather(bool bForce)
         if(Lamps[L].Light.IsValid())Lamps[L].Light->DestroyComponent();
         Lamps[L].Light.Reset();
     }
-    ActiveLights.Reset();LightTime=-1;ShowersTime=-1;
+    bLightIndexValid=false;
+    ActiveLights.Reset();LightTime=-1;DistrictTime=-1;
     LastLightArea=-1.f;LastWaterfront=-1.f;
     LastWeather=W;LastQuality=Settings->Quality;
-    UpdateRain();
+    UpdateDistricts();
     UE_LOG(LogTemp,Display,TEXT("THAMES_SKY %d exposure=%.3f"),W,Bias);
 }
 
@@ -600,14 +691,19 @@ void FThamesLife::StepPopulation(const FVector& Eye,float Delta)
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(Thames_Timetables);
     NumLive=0;Pending=0;NumGroups=0;
-    if(Settings->bNoLife)return;
+    if(Settings->bNoLife){WestCars.Reset();return;}
     for(auto& C:Companies)
     {
         C.Selection.Reset();C.Current.Reset();
         C.PavementNearest=DBL_MAX;C.bPavement=false;
     }
     if(!Settings->bIsolatePeople)StepPavements(Eye,Delta);
+    StepWestCars(Eye,bFrozen?0.f:Delta);
     StepLocal(bFrozen?0.:double(Delta),Eye);
+    // A frame-local queue cannot retain stale UObject pointers after a teleport.
+    struct FRequest { FCompany* Company; double DistanceSq; bool bVisible; };
+    TArray<FRequest,TInlineAllocator<64>> Requests;
+    int32 InFlight=0;
     for(auto& C:Companies)
     {
         if((Settings->bIsolateCars&&C.bVehicle&&!C.bRail)||
@@ -615,6 +711,7 @@ void FThamesLife::StepPopulation(const FVector& Eye,float Delta)
            (Settings->bIsolateWheel&&C.bEye))continue;
         bool bWanted=C.bPavement;
         double Nearest=C.PavementNearest;
+        double PrefetchDistance=Nearest;
         for(int i=0;i<C.Members.Num();i++)
         {
             auto& Item=C.Members[i];
@@ -714,7 +811,11 @@ void FThamesLife::StepPopulation(const FVector& Eye,float Delta)
             const double D=FVector::DistSquared(Eye,T.GetLocation());
             double Range=Item.Far;
             if(Settings->Quality && C.bCrowd)Range*=1.48;
-            if(D<FMath::Square(Range+(C.bVehicle?14500.:6900.)))bWanted=true;
+            if(D<FMath::Square(Range+(C.bVehicle?14500.:6900.)))
+            {
+                bWanted=true;
+                PrefetchDistance=FMath::Min(PrefetchDistance,D);
+            }
             if(D>FMath::Square(Range+(Item.bVisible?2160.:0.))){Item.bVisible=false;continue;}
             Item.bVisible=true;
             C.Selection.Add(i);
@@ -725,13 +826,14 @@ void FThamesLife::StepPopulation(const FVector& Eye,float Delta)
         if(!bWanted&&Elapsed-C.Seen>6)
         {
             if(auto* Group=C.Group.Get()){Group->DestroyComponent();C.Group.Reset();}
-            if(C.Ticket){C.Ticket->ReleaseHandle();C.Ticket.Reset();}
+            if(C.Ticket){C.Ticket->CancelHandle();C.Ticket.Reset();}
             C.Last.Reset();C.Previous.Reset();continue;
         }
         if(!C.Group.IsValid()&&!C.Ticket&&!C.Model.IsValid())
         {
-            if(bWanted)C.Ticket=UAssetManager::GetStreamableManager().RequestAsyncLoad(C.Model.ToSoftObjectPath(),FStreamableDelegate(),FStreamableManager::AsyncLoadHighPriority);
+            if(bWanted)Requests.Add(FRequest{&C,PrefetchDistance,!C.Selection.IsEmpty()});
         }
+        if(C.Ticket&&!C.Ticket->HasLoadCompleted())++InFlight;
         if(C.Selection.IsEmpty())
         {
             if(C.Group.IsValid()&&!C.Last.IsEmpty())
@@ -752,6 +854,7 @@ void FThamesLife::StepPopulation(const FVector& Eye,float Delta)
                 }
                 continue;
             }
+            TRACE_CPUPROFILER_EVENT_SCOPE(Thames_RegisterGroup);
             auto* Group=NewObject<UInstancedStaticMeshComponent>(Host.Get(),NAME_None,RF_Transient);
             C.Group=Group;Group->SetStaticMesh(Mesh);
             Group->SetMobility(EComponentMobility::Movable);
@@ -804,6 +907,22 @@ void FThamesLife::StepPopulation(const FVector& Eye,float Delta)
         }
         C.Next=Elapsed+((Settings->Quality||Nearest<8100.*8100.||C.bEye)?0.:Nearest<19000.*19000.?.027:.052);
     }
+    Requests.Sort([](const FRequest& A,const FRequest& B)
+    {
+        if(A.bVisible!=B.bVisible)return A.bVisible;
+        return A.DistanceSq<B.DistanceSq;
+    });
+    // Near/visible groups get priority; speculation cannot monopolise the next frame.
+    int32 Issued=0;
+    for(const FRequest& Request:Requests)
+    {
+        if(Issued>=12||(!Request.bVisible&&(Issued>=4||InFlight>=12)))break;
+        auto& C=*Request.Company;
+        C.Ticket=UAssetManager::GetStreamableManager().RequestAsyncLoad(
+            C.Model.ToSoftObjectPath(),FStreamableDelegate(),
+            Request.bVisible?FStreamableManager::AsyncLoadHighPriority:FStreamableManager::DefaultAsyncLoadPriority);
+        ++Issued;++InFlight;
+    }
 }
 void FThamesLife::StepLights(const FVector& Eye)
 {
@@ -824,7 +943,27 @@ void FThamesLife::StepLights(const FVector& Eye)
         int Limit=MaxLightCount.GetValueOnGameThread();
         const bool Evening=Settings->Weather==4||Settings->Weather==5||Settings->Weather==3;
         if(Limit<=0)Limit=Settings->Quality?(Evening?138:88):(Evening?81:43);
-        for(int i=0;i<Lamps.Num();i++)
+        // Broad phase only. Preserve authored order and exact distance tests below.
+        // A normal fixture reaches at most 30700 * 1.42 + 1470 cm. Keep long-range
+        // exceptions and moving fixtures unconditionally, even across teleports.
+        constexpr double Margin=6400.;
+        if(!bLightIndexValid||FVector::DistSquared(Eye,LightAnchor)>Margin*Margin)
+        {
+            TRACE_CPUPROFILER_EVENT_SCOPE(Thames_LampBroadPhase);
+            LightAnchor=Eye;
+            NearbyLamps.Reset();
+            const double Reach=30700.*(Settings->Quality?1.42:.90)+1471.+Margin;
+            for(int32 Id=0;Id<Lamps.Num();++Id)
+            {
+                const auto& Fixture=Lamps[Id];
+                if(Fixture.Track>=0||Fixture.bPalace||Fixture.bBridge||Fixture.bWash||
+                   FVector::DistSquared(Eye,Fixture.Base.GetLocation())<=Reach*Reach)
+                    NearbyLamps.Add(Id);
+            }
+            bLightIndexValid=true;
+            UE_LOG(LogTemp,Display,TEXT("THAMES_LIGHT_INDEX candidates=%d total=%d"),NearbyLamps.Num(),Lamps.Num());
+        }
+        for(int i:NearbyLamps)
         {
             auto& L=Lamps[i];
             if(L.Track>=0&&Tracks[L.Track].GetScale3D().GetAbsMax()<.004)continue;
@@ -934,20 +1073,21 @@ void FThamesLife::StepLights(const FVector& Eye)
         if(L.Track>=0&&L.Light.IsValid())L.Light->SetWorldTransform(L.Mount*Tracks[L.Track]);
     }
 }
-void FThamesLife::UpdateRain()
+void FThamesLife::UpdateDistricts()
 {
-    if(Elapsed<ShowersTime)return;
-    ShowersTime=Elapsed+.37;
+    if(Elapsed<DistrictTime)return;
+    DistrictTime=Elapsed+.37;
     for(TActorIterator<AThamesDistrict> It(World);It;++It)
     {
+        It->SetWalkVegetation(!Settings->Quality&&!Settings->bLegacyVegetation);
         if(It->Layer==TEXT("Drops") && It->IsHidden()==(Settings->Weather==5))It->SetActorHiddenInGame(Settings->Weather!=5);
         if(Settings->bNoTrees&&It->Layer==TEXT("Foliage")&&!It->IsHidden())It->SetActorHiddenInGame(true);
     }
 }
-void FThamesLife::AnimateAvatar(const FVector& Feet,float Yaw,float Speed,float Delta,bool bVisible)
+void FThamesLife::AnimateAvatar(const FVector& Feet,float Yaw,ThamesBody::EView View)
 {
-    if(!Host.IsValid()||!bReady)return;
-    if(!bVisible)
+    if(!Host.IsValid()||!bReady||bAvatarFailed)return;
+    if(View==ThamesBody::EView::Hidden)
     {
         if(Avatar.IsValid()&&Avatar->IsVisible())Avatar->SetVisibility(false);
         if(FaceBounce.IsValid()&&FaceBounce->IsVisible())FaceBounce->SetVisibility(false);
@@ -955,20 +1095,41 @@ void FThamesLife::AnimateAvatar(const FVector& Feet,float Yaw,float Speed,float 
     }
     if(!Avatar.IsValid())
     {
-        auto* Model=AvatarMesh.LoadSynchronous();if(!Model)return;
+        // First person starts on foot by default. Never block its first frame
+        // on the player's mesh or the material that owns the pose atlas.
+        static const FSoftObjectPath Surface{FString(TEXT("/Game/Thames/Surfaces/M_Avatar.M_Avatar"))};
+        if(!AvatarRequest&&!AvatarMesh.IsNull())
+        {
+            TArray<FSoftObjectPath> Paths{AvatarMesh.ToSoftObjectPath(),Surface};
+            AvatarRequest=UAssetManager::GetStreamableManager().RequestAsyncLoad(
+                MoveTemp(Paths),FStreamableDelegate(),FStreamableManager::AsyncLoadHighPriority);
+        }
+        if(AvatarRequest&&!AvatarRequest->HasLoadCompleted())return;
+        auto* Model=AvatarMesh.Get();
+        auto* Material=Cast<UMaterialInterface>(Surface.ResolveObject());
+        if(!Model||!Material)
+        {
+            UE_LOG(LogTemp,Warning,TEXT("THAMES_AVATAR missing mesh or pose material"));
+            AvatarRequest.Reset();bAvatarFailed=true;return;
+        }
         auto* Person=NewObject<UStaticMeshComponent>(Host.Get(),NAME_None,RF_Transient);
         Person->SetMobility(EComponentMobility::Movable);Person->SetStaticMesh(Model);
         Person->SetCanEverAffectNavigation(false);Person->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Person->SetGenerateOverlapEvents(false);
-        Person->SetMaterial(0,LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Thames/Surfaces/M_Avatar.M_Avatar")));
+        Person->SetMaterial(0,Material);
         Person->SetBoundsScale(1.3f);Person->SetupAttachment(Host->GetRootComponent());Person->RegisterComponent();
         Avatar=Person;
+        AvatarRequest.Reset();
+    }
+    const bool bPortrait=View==ThamesBody::EView::Third;
+    if(bPortrait&&!FaceBounce.IsValid())
+    {
         // Gentle face-only sky bounce. The other pedestrians use the same scan,
         // so leave its source albedo, pose atlas and the street lighting unmodified.
-        Person->SetLightingChannels(true,false,true);
+        Avatar->SetLightingChannels(true,false,true);
         auto* Bounce=NewObject<UPointLightComponent>(Host.Get(),NAME_None,RF_Transient);
         Bounce->SetMobility(EComponentMobility::Movable);
-        Bounce->SetupAttachment(Person);
+        Bounce->SetupAttachment(Avatar.Get());
         Bounce->SetRelativeLocation(FVector(-17.,38.,179.));
         Bounce->SetLightingChannels(false,false,true);
         Bounce->SetCastShadows(false);
@@ -981,18 +1142,16 @@ void FThamesLife::AnimateAvatar(const FVector& Feet,float Yaw,float Speed,float 
         Bounce->RegisterComponent();
         FaceBounce=Bounce;
     }
-    GaitPhase+=Delta*(1.f-FloatPose*.945f)*FMath::Clamp(Speed/127.f,0.f,2.12f);
-    ActiveGait=FMath::FInterpTo(ActiveGait,FMath::Min(Speed/80.f,1.f),Delta,8.9f);
-    Avatar->SetVisibility(true);
+    if(!Avatar->IsVisible())Avatar->SetVisibility(true);
     if(auto* Bounce=FaceBounce.Get())
     {
-        if(!Bounce->IsVisible())Bounce->SetVisibility(true);
-        Bounce->SetIntensity(Settings->Weather==5?.00175f:Settings->Weather==4?.005f:.013f);
+        if(Bounce->IsVisible()!=bPortrait)Bounce->SetVisibility(bPortrait);
+        if(bPortrait)Bounce->SetIntensity(Settings->Weather==5?.00175f:Settings->Weather==4?.005f:.013f);
     }
     // Keep the feet on the mesh origin. Blend into the held stride in flight,
     // then absorb the last centimetres of motion as the legs take the weight.
     Avatar->SetRelativeScale3D(FVector(.961,.965,1.-.032*FloatPose-.042*LandPose));
-    Avatar->SetWorldLocationAndRotation(Feet,FRotator(0,Yaw-90.f,-3.1f*FloatPose-2.6f*LandPose));
+    Avatar->SetWorldLocationAndRotation(Feet+FVector(0,0,PlayerGait.LiftCm()),FRotator(0,Yaw-90.f,-3.1f*FloatPose-2.6f*LandPose));
 }
 void FThamesLife::Update(double Delta,const FVector& Camera)
 {
@@ -1005,7 +1164,7 @@ void FThamesLife::Update(double Delta,const FVector& Camera)
     {
         auto& D=ThamesAtmos::Conditions[Settings->Weather-1];
         FLinearColor State(float(Seconds),float(Settings->Weather),D.Dry,D.Windows);
-        FLinearColor Gait(GaitPhase,ActiveGait,0,0);
+        FLinearColor Locomotion(float(PlayerGait.Phase),PlayerGait.PoseWeight(),PlayerGait.Slide,PlayerGait.Grade);
         // Ground water has its own time response. This is intentionally independent
         // from the fast sky switch so puddles survive until the pavement drains.
         const bool bShowers=Settings->Weather==5;
@@ -1028,22 +1187,23 @@ void FThamesLife::Update(double Delta,const FVector& Camera)
         MPC->SetVectorParameterValue(TEXT("PreviousState"),PreviousState);
         MPC->SetVectorParameterValue(TEXT("State"),State);
         MPC->SetVectorParameterValue(TEXT("PreviousLocomotion"),PreviousGait);
-        MPC->SetVectorParameterValue(TEXT("Locomotion"),Gait);
-        PreviousState=State;PreviousGait=Gait;
+        MPC->SetVectorParameterValue(TEXT("Locomotion"),Locomotion);
+        PreviousState=State;PreviousGait=Locomotion;
     }
     RefreshRiverMirror(Camera);
     RefreshShopReflection(Camera,Delta);
     StepPopulation(Camera,float(Delta));
     StepLights(Camera);
-    UpdateRain();
+    UpdateDistricts();
 }
 void FThamesLife::Close()
 {
+    if(AvatarRequest){AvatarRequest->CancelHandle();AvatarRequest.Reset();}
     if(SkyRequest){SkyRequest->CancelHandle();SkyRequest.Reset();}
     for(auto& G:Companies)
     {
         if(G.Group.IsValid())G.Group->DestroyComponent();
-        if(G.Ticket){G.Ticket->ReleaseHandle();G.Ticket.Reset();}
+        if(G.Ticket){G.Ticket->CancelHandle();G.Ticket.Reset();}
     }
     for(auto& L:Lamps)if(L.Light.IsValid())L.Light->DestroyComponent();
     if(RiverMirror.IsValid()){RiverMirror->DestroyComponent();RiverMirror.Reset();}
@@ -1060,8 +1220,12 @@ void FThamesLife::Close()
         UE_LOG(LogTemp,Display,TEXT("THAMES_SERVICE samples=%d mean_drivers=%.1f mean_enabled_drivers=%.1f mean_walkers=%.1f distant_changes=%d"),
             TrafficSamples,GreenCarSum/TrafficSamples,ActiveCarSum/TrafficSamples,ActiveFootSum/TrafficSamples,TrafficSwitches);
     Drivers.Reset();DriverByRoot.Reset();Crossers.Reset();
+    WestRoads.Empty();WestCars.Empty();WestFirstLane=MAX_int32;WestFirstCompany=INDEX_NONE;
     WalkLanes.Empty();Walkers.Empty();WalkGrid.Empty();NearbyLanes.Empty();Footfalls.Empty();
-    Companies.Reset();Lamps.Reset();Keys.Empty();Clips.Reset();Tracks.Reset();Deflection.Reset();
+    ClipView.Reset();ClipFile.Reset();
+    Curves.Empty();Poses.Empty();ClipBytes=VerifiedKeys=0;
+    NearbyLamps.Empty();Displays.Empty();bLightIndexValid=false;
+    ActiveLights.Empty();Companies.Empty();Lamps.Empty();Keys.Empty();Clips.Reset();Tracks.Reset();Deflection.Reset();
 }
 
 namespace ThamesDisplay

@@ -1,0 +1,28 @@
+# Feet in UE cm. Check each frame against PlaneWalk with the original backdrop present.
+# Station front, ticket hall stairs, shallow island, deep platform.
+0.00 at -119900 -365574 682.85 0 8
+2.30 shot 941
+2.75 at -117500 -365100 695.74 91 -24
+5.05 shot 942
+5.50 at -118014.582 -358842.022 -21 -88 -5
+7.80 shot 943
+8.25 at -120073.445 -356111.018 -1743 -88 0
+10.55 shot 944
+# Imperial entrance, Queen's Lawn, Royal Albert Hall.
+11.00 at -62630 -367960 1182.098 -98 7
+13.30 shot 945
+13.75 at -70900 -388600 951.562 84 17
+16.05 shot 946
+16.50 at -31500 -388000 2032.17 -170 12
+18.80 shot 947
+# Thurloe Place, Cromwell Road crossing, East Garden, Exhibition Road.
+19.25 at -110600 -366800 733.13 -100 -8
+21.55 shot 948
+22.00 at -98550 -362830 880.03 171 -14
+24.30 shot 949
+24.75 face -47 1
+25.75 shot 950
+26.20 at -87830 -364610 942.675 172 -6
+28.50 shot 951
+30.00 shot 952
+30.50 end

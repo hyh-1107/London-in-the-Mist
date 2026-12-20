@@ -88,6 +88,35 @@ float t = State.x;
     float3 delta=lerp(Texture2DSampleLevel(Pose,PoseSampler,a,0).xyz,Texture2DSampleLevel(Pose,PoseSampler,b,0).xyz,frac(frame));
     #if defined(TH_Avatar)
         delta*=Locomotion.y;
+        // Slide pose in local centimetres (+Y forward). Work from the
+        // neutral vertex, not the walking displacement, so either lead
+        // foot can enter the same stable heel and bent-knee contacts.
+        if (Locomotion.z > 0.0)
+        {
+            // BEGIN_SLIDE_POSE
+            float side = Rest.x;
+            float front = Rest.y;
+            float height = Rest.z;
+            float folded = smoothstep(-5.0,5.0,side);
+            float shin = height-8.0;
+            float knee = smoothstep(38.0,59.0,height);
+            float hip = smoothstep(67.0,101.0,height);
+            float angleSin = lerp(.993,.56,folded);
+            float angleCos = lerp(.118,.8285,folded);
+            float footY = lerp(91.0,63.0,folded) + angleCos*front - angleSin*shin;
+            float footZ = lerp(13.1,12.6,folded) + angleSin*front + angleCos*shin;
+            float thighY = (94.0-height)*lerp(1.02,.845,folded) + front*lerp(.28,-.32,folded);
+            float thighZ = 15.0 + (94.0-height)*lerp(.015,.625,folded) + front*.88;
+            float upperY = .89*front - .46*(height-94.0);
+            float upperZ = 15.0 + .89*(height-94.0) + .46*front;
+            float lateral = side + (folded-.5)*9.0*(1.0-hip);
+            float fore = lerp(lerp(footY,thighY,knee),upperY,hip);
+            float high = max(.15,lerp(lerp(footZ,thighZ,knee),upperZ,hip));
+            // END_SLIDE_POSE
+            // Track the surface along the legs while keeping the torso upright.
+            high-=fore*.965*Locomotion.w;
+            delta=lerp(delta,float3(lateral,fore,high)-Rest,Locomotion.z);
+        }
     #endif
     return delta;
 #endif

@@ -1,4 +1,6 @@
 #include "ThamesWalker.h"
+#include "ThamesKensington.h"
+#include "Components/StaticMeshComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "InputKeyEventArgs.h"
 #include "Misc/FileHelper.h"
@@ -73,6 +75,41 @@ void AThamesWalker::Rehearse(float Delta)
             LensHeight=FMath::Clamp(Read(3),0.,230.);
             Look=FRotator(Read(5),Read(4),0.);
             Fov=GoalFov=FMath::Clamp<float>(Read(6),17.,100.);
+        }
+        else if(Op==TEXT("body")&&V.Num()==3)
+        {
+            const auto* Person=Life.Avatar.Get();
+            const bool Visible=Person&&Person->IsVisible();
+            const auto& Pose=Life.PlayerGait;
+            const bool First=Visible&&Pose.First&&Person->GetCollisionEnabled()==ECollisionEnabled::NoCollision;
+            // A Tube transfer must clear the slide even when triggered mid-glide.
+            const auto Arrived=[&](const ThamesTube::FStop& Stop,bool West)
+            {
+                return First&&Kensington&&!bWaiting&&!bTubeTransfer&&Kensington->Ready&&
+                    Kensington->HasCellResources()==West&&
+                    FVector::Dist(Feet,FVector(Stop.X,Stop.Y,Stop.Z))<28.04&&
+                    TubeDestination()==(West?&ThamesTube::Westminster:&ThamesTube::SouthKensington)&&
+                    !Slide.Active&&Slide.Blend==0.&&Slide.DownhillCm==0.&&SlideHeading.IsNearlyZero()&&
+                    LatchedSpeed<1.f&&Pose.Weight<.05f&&Pose.Slide==0.f;
+            };
+            const bool Pass=(V[2]==TEXT("gate")&&Arrived(ThamesTube::Westminster,false))||
+                (V[2]==TEXT("island")&&Arrived(ThamesTube::SouthKensington,true))||
+                (V[2]==TEXT("hidden")&&!Visible)||
+                (V[2]==TEXT("third")&&Visible&&!Pose.First&&Options.bThird)||
+                (V[2]==TEXT("idle")&&First&&Pose.Weight<.05f)||
+                (V[2]==TEXT("walking")&&First&&Pose.Weight>.5f&&Pose.Run<.1f)||
+                (V[2]==TEXT("running")&&First&&Pose.Run>.85f&&LatchedSpeed>350)||
+                (V[2]==TEXT("stride")&&First&&!Slide.Active&&LatchedSpeed>140&&LatchedSpeed<180)||
+                (V[2]==TEXT("slide")&&First&&Slide.Active&&Pose.Slide>.95f&&!Pose.Contact&&LatchedSpeed>120)||
+                (V[2]==TEXT("thirdslide")&&Visible&&Options.bThird&&Slide.Active&&Pose.Slide>.95f)||
+                (V[2]==TEXT("recovered")&&First&&!Slide.Active&&Slide.Blend==0.)||
+                (V[2]==TEXT("air")&&First&&bInAir&&!Slide.Active&&!Pose.Contact);
+            if(BodyChecks.IsEmpty())BodyChecks=TEXT("s,expected,pass,visible,speed_cm_s,phase,weight,run,lift_cm,air,slide,active,eye_cm\n");
+            BodyChecks+=FString::Printf(TEXT("%.4f,%s,%d,%d,%.2f,%.5f,%.4f,%.4f,%.3f,%d,%.4f,%d,%.2f\n"),
+                CueAge,*V[2],int(Pass),int(Visible),LatchedSpeed,Pose.Phase,Pose.Weight,Pose.Run,Pose.LiftCm(),int(bInAir),Pose.Slide,int(Slide.Active),CameraPosition.Z-Feet.Z);
+            UE_LOG(LogTemp,Display,TEXT("THAMES_BODY %s pass=%d visible=%d phase=%.4f weight=%.3f"),
+                *V[2],Pass,Visible,Pose.Phase,Pose.Weight);
+            if(!Pass){FinishTest(false);return;}
         }
         else if(Op==TEXT("shot"))
         {

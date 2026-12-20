@@ -10,6 +10,9 @@ if(Test-Path -LiteralPath "$Dest\Windows\Thames.exe"){throw 'Choose a new stage 
 # A Nanite Lumen shader permutation can be requested for the first time by
 # the map commandlet. Rebuild any corrected material before cooking.
 $matFixes=@{}
+# PlaneWalk ships a cooked avatar. Refresh its displacement graph before
+# cooking even when starting from the original 1.0 scene archives.
+if($MapName -eq 'PlaneWalk'){$matFixes['Avatar']=$true}
 foreach($prior in @("logs\Map_$MapName.log","logs\HLOD_$MapName.log")){
     if(Test-Path -LiteralPath $prior){
         foreach($problem in Select-String -LiteralPath $prior -Pattern 'Failed to compile Material /Game/Thames/Surfaces/M_([A-Za-z]+)[.]'){
@@ -24,13 +27,13 @@ if($matFixes.Count){
     $names=($matFixes.Keys|Sort-Object) -join '+'
     Write-Output "Recompiling corrected surfaces $names"
     & "$PSScriptRoot\editor.ps1" "Refresh_$Stage" '-run=SurveyBake' '-Pass=Shaders' '-AllowCommandletRendering' "-CoreLimit=$Cores" "-Only=$names"|Out-Null
-    if($LASTEXITCODE -or (Select-String -LiteralPath "logs\Refresh_$Stage.log" -Pattern 'Failed to compile Material|Default Material will be used|: Error:')){
+    if($LASTEXITCODE -or !(Test-Path -LiteralPath "logs\Refresh_$Stage.log") -or (Select-String -LiteralPath "logs\Refresh_$Stage.log" -Pattern 'Failed to compile Material|Default Material will be used|: Error:')){
         throw "Check logs\Refresh_$Stage.log"
     }
 }
 $Report=Join-Path $Root "logs\Package_$Stage.log"
 $Args0=@('BuildCookRun',"-project=$Proj",'-NoP4','-utf8output','-unattended','-nocompileeditor','-skipbuildeditor','-platform=Win64','-target=Thames',"-clientconfig=$Config",'-build',"-ubtargs=-MaxParallelActions=$Jobs",
-    '-cook',"-map=/Game/Thames/Maps/$MapName",'-cookcultures=en+zh-Hans',"-AdditionalCookerOptions=-CoreLimit=$Cores -NoAnalytics -NoCrashDialog -culture=en -NoSplash",
+    '-cook',"-map=/Game/Thames/Maps/$MapName",'-cookcultures=en+zh-Hans',"-AdditionalCookerOptions=-THBakeLights -CoreLimit=$Cores -NoAnalytics -NoCrashDialog -culture=en -NoSplash",
     '-stage','-pak','-iostore','-compressed','-package','-archive',"-archivedirectory=$Dest",'-noSign','-NoDebugInfo','-unversionedcookedcontent')
 if($Iterate){$Args0+='-iterate'}
 Write-Output "Building $Stage -> $Dest"
@@ -46,5 +49,5 @@ if($BadShaders){
 if(!(Test-Path -LiteralPath "$Dest\Windows\Thames.exe")){throw 'Archive missing bootstrap binary'}
 $manifest=Get-ChildItem -LiteralPath "$Dest\Windows" -File -Recurse
 $bytes=($manifest|Measure-Object -Property Length -Sum).Sum
-[ordered]@{stage=$Stage;map=$MapName;config=$Config;files=$manifest.Count;bytes=$bytes;finished=Get-Date -Format o} |ConvertTo-Json |Set-Content -LiteralPath "$Dest\build.json" -Encoding utf8NoBOM
+[ordered]@{stage=$Stage;map=$MapName;config=$Config;files=$manifest.Count;bytes=$bytes;finished=Get-Date -Format o} |ConvertTo-Json |Set-Content -LiteralPath "$Dest\build.json" -Encoding utf8
 Write-Output "$Stage ready. $bytes bytes"

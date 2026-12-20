@@ -1,0 +1,22 @@
+0.00 at -3843 12782 513.4 164.27 -80
+1.00 body idle
+1.10 down W
+1.14 down LeftShift
+1.82 body running
+1.92 down RightControl
+2.01 up RightControl
+2.05 up W
+2.07 up LeftShift
+2.20 body slide
+2.23 shot 921
+2.27 down SpaceBar
+2.38 up SpaceBar
+2.48 body air
+2.52 down LeftControl
+2.62 body air
+2.66 shot 922
+2.74 up LeftControl
+3.35 body recovered
+3.85 body idle
+3.92 shot 923
+4.10 end

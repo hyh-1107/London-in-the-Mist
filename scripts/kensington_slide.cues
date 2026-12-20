@@ -1,0 +1,22 @@
+# Enter via E. Times pause while streaming. Trigger E again during the slide.
+0.00 at -31409.424 -25378.426 696.156 -178.946 -4
+1.50 body gate
+1.75 down E
+1.96 up E
+3.00 body island
+3.25 face -88.035 -48
+3.40 down W
+3.41 down LeftShift
+4.08 body running
+4.18 down LeftControl
+4.30 up W
+4.31 up LeftShift
+4.32 up LeftControl
+4.52 body slide
+4.56 shot 931
+4.88 body slide
+4.93 down E
+5.15 up E
+6.15 body gate
+6.28 shot 932
+6.75 end

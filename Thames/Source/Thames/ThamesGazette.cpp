@@ -1,4 +1,5 @@
 #include "ThamesWalker.h"
+#include "ThamesKensington.h"
 #include "ThamesAtlas.h"
 #include "ThamesLocalGuide.h"
 #include "ThamesStreets.h"
@@ -57,7 +58,7 @@ void AThamesWalker::LoadJournal()
         for(const auto& ID:Ids)
         {
             int32 N=FCString::Atoi(*ID);
-            if(ID.IsNumeric()&&N>=0&&N<ThamesLocalGuide::Total(Life.Shops.Num()))Out.AddUnique(N);
+            if(ID.IsNumeric()&&ValidPlace(N))Out.AddUnique(N);
         }
     };
     Load(TEXT("Stars"),UI.Stars);Load(TEXT("History"),UI.History);
@@ -75,12 +76,30 @@ void AThamesWalker::StoreJournal()
     GConfig->Flush(false,GGameUserSettingsIni);
 }
 
+// Reserve the gallery's IDs even if a partial installation has fewer shops.
+int32 AThamesWalker::PlaceCount()const
+{
+    return Kensington?ThamesLocalGuide::GalleryCount+Kensington->Stops.Num():
+        ThamesLocalGuide::Total(Life.Shops.Num());
+}
+bool AThamesWalker::ValidPlace(int32 ID)const
+{
+    return ID>=0&&(ID<ThamesLocalGuide::Total(Life.Shops.Num())||
+        (Kensington&&Kensington->Stops.IsValidIndex(ID-ThamesLocalGuide::GalleryCount)));
+}
+const ThamesLocalGuide::FEntry* AThamesWalker::GuideEntry(int32 ID)const
+{
+    const int32 Index=ID-ThamesLocalGuide::GalleryCount;
+    if(Kensington&&Kensington->Stops.IsValidIndex(Index))return &Kensington->Stops[Index];
+    return ThamesLocalGuide::Find(ID);
+}
+
 FVector AThamesWalker::Where(int32 ID)const
 {
-    if(const auto* Extra=ThamesLocalGuide::Find(ID))
+    if(const auto* Extra=GuideEntry(ID))
     {
         const int Index=ID-ThamesLocalGuide::First;
-        if(Index<UE_ARRAY_COUNT(ThamesStreets::Marks))
+        if(ID<ThamesLocalGuide::GalleryCount&&Index<UE_ARRAY_COUNT(ThamesStreets::Marks))
         {
             const auto& Pin=ThamesStreets::Marks[Index];
             return FVector(Pin.N*100.,Pin.E*100.,Extra->Height*100.);
@@ -93,7 +112,7 @@ FVector AThamesWalker::Where(int32 ID)const
 }
 FString AThamesWalker::PlaceTitle(int32 ID) const
 {
-    if(const auto* Extra=ThamesLocalGuide::Find(ID))return Extra->Title;
+    if(const auto* Extra=GuideEntry(ID))return Extra->Title;
     if(ID>=0&&ID<ThamesPlan::Count)return ThamesPlan::Stops[ID].Title;
     const int J=ID-ThamesPlan::Count;
     if(!Life.Shops.IsValidIndex(J))return FString();
@@ -106,7 +125,7 @@ FString AThamesWalker::PlaceTitle(int32 ID) const
 int32 AThamesWalker::KindOfPlace(int32 ID)const
 {
     int I=ID-ThamesPlan::Count;
-    if(const auto* Extra=ThamesLocalGuide::Find(ID))return Extra->Type;
+    if(const auto* Extra=GuideEntry(ID))return Extra->Type;
     if(I<0||I==19)return 1;
     if(I==0||I==5||I==9||I==12||I==18)return 3;
     if(I==1||I==2||I==3||I==4||I==8||I==13||I==14||I==15)return 4;
@@ -116,18 +135,27 @@ void AThamesWalker::IndexPlaces()
 {
     UI.Search.Reset();UI.Row=UI.Start=0;
     const FString Q=ThamesJournal::Fold(UI.Query);
+    TArray<int32> DirectMatches;
     if(UI.Category==5)UI.Search=UI.Stars;
     else if(UI.Category==6)UI.Search=UI.History;
-    else for(int I=0;I<ThamesLocalGuide::Total(Life.Shops.Num());I++)
+    else for(int I=0;I<PlaceCount();I++)
     {
+        if(!ValidPlace(I))continue;
+        if(Q.IsEmpty()&&((I>=ThamesLocalGuide::GalleryCount)!=bWestPage))continue;
         if(UI.Category&&UI.Category!=KindOfPlace(I))continue;
         if(!Q.IsEmpty())
         {
             int J=I-ThamesPlan::Count;
             FString Keywords=PlaceTitle(I);
-            if(const auto* Extra=ThamesLocalGuide::Find(I))
+            if(const auto* Extra=GuideEntry(I))
             {
                 Keywords+=FString(Extra->English)+Extra->Aliases+Extra->Address+Extra->Category;
+                // Prefer the campus abbreviation over incidental matches in words like Victoria.
+                if(Kensington&&I>=ThamesLocalGuide::GalleryCount&&
+                   (ThamesJournal::Fold(Extra->English).StartsWith(Q)||
+                    ThamesJournal::Fold(Extra->Title).StartsWith(Q)||
+                    ThamesJournal::Fold(Extra->Aliases).StartsWith(Q)))
+                    DirectMatches.Add(I);
             }
             else if(J>=0)
             {
@@ -153,8 +181,9 @@ void AThamesWalker::IndexPlaces()
     }
     if(UI.Category<5)
     {
-        UI.Search.StableSort([this](int A,int B)
+        UI.Search.StableSort([this,&DirectMatches](int A,int B)
         {
+            if(DirectMatches.Contains(A)!=DirectMatches.Contains(B))return DirectMatches.Contains(A);
             return FVector::DistSquared2D(Feet,Where(A))<FVector::DistSquared2D(Feet,Where(B));
         });
     }
@@ -163,7 +192,10 @@ void AThamesWalker::IndexPlaces()
     if(!Q.IsEmpty()&&!UI.Search.IsEmpty()&&UI.Size.X>620.)
     {
         FBox2D Results(ForceInit);
-        for(int32 I:UI.Search)Results+=ThamesPlan::Screen(Where(I));
+        // Search and bookmarks span both sheets. Fit only the leading result's sheet.
+        SetPlanRegion(UI.Search[0]>=ThamesLocalGuide::GalleryCount);
+        for(int32 I:UI.Search)if((I>=ThamesLocalGuide::GalleryCount)==bWestPage)
+            Results+=ThamesPlan::Screen(Where(I),bWestPage);
         const FVector2D Ext=Results.GetSize()+FVector2D(45.,45.);
         const double K=FMath::Min((UI.Size.X-688.)/Ext.X,(UI.Size.Y-219.)/Ext.Y);
         UI.Zoom=FMath::Clamp(K/UI.Scale,1.,UI.Search.Num()==1?6.2:4.8);
@@ -174,15 +206,17 @@ void AThamesWalker::IndexPlaces()
 void AThamesWalker::FocusPlace(int32 ID,bool Zoom)
 {
     using namespace ThamesPlan;
-    if(ID<0||ID>=ThamesLocalGuide::Total(Life.Shops.Num()))return;
+    if(!ValidPlace(ID))return;
     UI.Selected=ID;UI.bCollapsed=false;
     const int32 Pos=UI.Search.Find(ID);if(Pos>=0)UI.Row=Pos;
     UI.Start=FMath::Max(0,FMath::Min(UI.Row,UI.Search.Num()-7));
-    if(ID<Count)Spot=ID;
+    const bool West=ID>=ThamesLocalGuide::GalleryCount;
+    if(West!=bWestPage)SetPlanRegion(West);
+    if(West||ID<Count)Spot=ID;
     if(Zoom)
     {
         UI.Zoom=ID>=44?12.45:ID>=Count?8.2:2.65;
-        UI.Centre=ThamesPlan::Screen(Where(ID))-FVector2D(174./(UI.Zoom*UI.Scale),0.);
+        UI.Centre=ThamesPlan::Screen(Where(ID),bWestPage)-FVector2D(174./(UI.Zoom*UI.Scale),0.);
         UI.Bounds();
     }
     UI.History.Remove(ID);UI.History.Insert(ID,0);
@@ -192,14 +226,14 @@ void AThamesWalker::FocusPlace(int32 ID,bool Zoom)
 void AThamesWalker::GoToLocation(APlayerController* PC,int32 ID)
 {
     using namespace ThamesPlan;
-    if(ID<0||ID>=ThamesLocalGuide::Total(Life.Shops.Num()))return;
+    if(!ValidPlace(ID))return;
     UI.bFromSetup=false;ShowPlan(PC,false);
     if(UI.bTitle)Welcome(PC,false);
     if(Riding())Leave(true);
     StopJump();
     bCamera=bFlying=bTour=bStop=false;Speed=FVector::ZeroVector;
     if(ID<Count){Visit(ID);return;}
-    if(const auto* Extra=ThamesLocalGuide::Find(ID))
+    if(const auto* Extra=GuideEntry(ID))
     {
         // These two stop positions include the interaction clearance for E.
         if(ID==32||ID==41){VisitStop(ID==41);return;}
@@ -281,12 +315,20 @@ void AThamesWalker::GuideAction(APlayerController* PC,int32 Code)
     auto& V=UI;
     if(!bAtlas||!Code)return;
     if(Code!=ThamesUI::Find)CloseQuery(PC);
+    if(Code==WestPage&&Kensington)
+    {
+        V.Begin();V.bPointerDown=V.bDrag=V.bPanned=false;
+        SetPlanRegion(!bWestPage);
+        V.Deferred=0;V.bCollapsed=true;V.Selected=INDEX_NONE;
+        V.Query.Reset();V.Category=0;V.Zoom=1.04;V.Centre=FVector2D(450.,405.);
+        V.Bounds();IndexPlaces();return;
+    }
     V.bDrag=V.bPanned=false;
-    if(Code>=Pin&&Code<Pin+ThamesLocalGuide::Total(Life.Shops.Num()))
+    if(Code>=Pin&&Code<Pin+PlaceCount())
     {
         FocusPlace(Code-Pin,true);return;
     }
-    if(Code>=List&&Code<List+ThamesLocalGuide::Total(Life.Shops.Num()))
+    if(Code>=List&&Code<List+PlaceCount())
     {
         FocusPlace(Code-List,true);return;
     }
@@ -306,7 +348,12 @@ void AThamesWalker::GuideAction(APlayerController* PC,int32 Code)
         case ZoomIn:V.ZoomTo(V.Zoom*1.45,V.Size*.5);break;
         case ZoomOut:V.ZoomTo(V.Zoom/1.45,V.Size*.5);break;
         case Locate:
-            V.Zoom=4.45;V.Centre=ThamesPlan::Screen(Feet);V.Bounds();V.bCollapsed=true;break;
+            if(bWestPage!=(Kensington&&FThamesKensington::West(Feet)))
+            {
+                SetPlanRegion(!bWestPage);
+                V.Selected=INDEX_NONE;V.Query.Reset();V.Category=0;IndexPlaces();
+            }
+            V.Zoom=4.45;V.Centre=ThamesPlan::Screen(Feet,bWestPage);V.Bounds();V.bCollapsed=true;break;
         case Go:GoToLocation(PC,V.Selected);break;
         case ThamesUI::Select:
             if(!V.Search.IsEmpty())FocusPlace(V.Search[0],true);break;
@@ -337,7 +384,7 @@ void AThamesWalker::GuideAction(APlayerController* PC,int32 Code)
                 const auto& Entry=Life.Shops[J];
                 Address=Code==OpenMap?Entry.MapURL:Entry.Website;
             }
-            else if(const auto* Extra=ThamesLocalGuide::Find(V.Selected))
+            else if(const auto* Extra=GuideEntry(V.Selected))
             {
                 Address=Code==OpenMap?FString(TEXT("https://www.google.com/maps/search/?api=1&query="))+Extra->Query+TEXT("%20London%20UK"):FString(Extra->Site);
             }
@@ -385,7 +432,9 @@ void AThamesWalker::MapKeys(APlayerController* PC)
         {
             if(V.bCollapsed||bPanelTest)
             {
-                Spot=(Spot+(Next?1:-1)+ThamesPlan::Count)%ThamesPlan::Count;
+                const int32 First=bWestPage?ThamesLocalGuide::GalleryCount:0;
+                const int32 Num=bWestPage?PlaceCount()-First:ThamesPlan::Count;
+                Spot=First+(Spot-First+(Next?1:-1)+Num)%Num;
                 FocusPlace(Spot,true);
             }
             else if(V.Search.Num())

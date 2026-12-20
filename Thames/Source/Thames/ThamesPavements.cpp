@@ -130,7 +130,7 @@ void FThamesLife::StepPavements(const FVector& Camera,float Delta)
                 if(FVector::DistSquared2D(Camera,P)<36.*36.&&Camera.Z>P.Z-10.&&Camera.Z<P.Z+206.)continue;
             }
             else Person.Offset=FVector::ZeroVector;
-            if(!WithinGreen(P)){Person.bShowing=false;Person.Offset=FVector::ZeroVector;continue;}
+            if(Index<WestFirstLane&&!WithinGreen(P)){Person.bShowing=false;Person.Offset=FVector::ZeroVector;continue;}
             const FRotator Facing(0.,FMath::RadiansToDegrees(FMath::Atan2(Towards.Y,Towards.X))-90.,0.);
             Group.Selection.Add(1000000+Id);
             // The root speed still matches the forward scale and VAT stride.

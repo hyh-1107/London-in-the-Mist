@@ -169,7 +169,7 @@ void AThamesHUD::DrawSettings(AThamesWalker& P,FThamesInk& D)
         D.Line(A,T+114,A+1008,T+114,Quiet,1,.36f);
         struct FGuideLine{const TCHAR* Key;const TCHAR* Name;};
         FGuideLine ControlsList[]={
-            {TEXT("W A S D"),TEXT("行走与转向")},{TEXT("Shift / Ctrl"),TEXT("奔跑 / 慢行")},
+            {TEXT("W A S D"),TEXT("行走与转向")},{TEXT("Shift / Ctrl"),TEXT("奔跑 / 滑铲")},
             {TEXT("Space"),TEXT("跳跃或暂停导览")},{TEXT("Tab / V"),TEXT("第一、第三人称")},
             {TEXT("E"),TEXT("开关门 / 互动")},{TEXT("J / K"),TEXT("前往游船 / 伦敦眼")},
             {TEXT("B"),TEXT("离开乘坐位置")},{TEXT("M / I"),TEXT("地图 / 角落小地图")},

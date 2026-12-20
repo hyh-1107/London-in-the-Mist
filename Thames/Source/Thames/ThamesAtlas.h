@@ -28,8 +28,12 @@ namespace ThamesPlan
         {TEXT("泰伯恩亲水平台"),TEXT("Tyburn Quay"),13,36,153.f,1.f}
     };
     inline constexpr int Count=UE_ARRAY_COUNT(Stops);
-    inline FVector2D Screen(const FVector& P)
+    // The square western sheet shares the original pan/zoom space. Keep its
+    // metric scale isotropic and centre it within the same paper bounds.
+    inline constexpr double WestSize=810.,WestScale=WestSize/3200.;
+    inline FVector2D Screen(const FVector& P,bool West=false)
     {
+        if(West)return FVector2D(45.+(P.Y*.01+5300.)*WestScale,(1600.-P.X*.01)*WestScale);
         return FVector2D((P.Y*.01+700.)*.75,(446.-P.X*.01)*.75);
     }
     inline constexpr float Width=1410,Height=859,ArtX=486,ArtY=24,ArtWidth=900,ArtHeight=810;

@@ -4,10 +4,12 @@
 class UWorld;
 class FThamesViewSize;
 struct FThamesGraphicsMemory;
+struct FThamesFrameEvents;
 struct FThamesMeter
 {
     TSharedPtr<FThamesViewSize,ESPMode::ThreadSafe> View;
     TSharedPtr<FThamesGraphicsMemory> Graphics;
+    TSharedPtr<FThamesFrameEvents> Events;
     TUniquePtr<FArchive> Report;
     TArray<uint8> Block;
     FThamesOptions* Settings=nullptr;
@@ -29,7 +31,7 @@ struct FThamesMeter
     bool bForeground=false,HasOutputRate=false;
     void PanelTick(float Time);
     int32 Presented=0;
-    void Begin(FThamesOptions& Options,const FString& LogFolder);
+    void Begin(UWorld* World,FThamesOptions& Options,const FString& LogFolder);
     void Measure(UWorld* World,const FVector& P,const FRotator& R,int WpPending,int Live,int Lamps,int Waiting);
     void Close();
     void Write(const FString& Row);

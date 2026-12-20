@@ -1,5 +1,6 @@
 #include "ThamesWalker.h"
 #include "ThamesInk.h"
+#include "ThamesKensington.h"
 #include "Engine/Texture2D.h"
 #include "Engine/Engine.h"
 #include "Engine/Canvas.h"
@@ -14,7 +15,13 @@ void AThamesHUD::DrawHUD()
     Super::DrawHUD();
     if(!Canvas||!PlayerOwner)return;
     AThamesWalker* P=Cast<AThamesWalker>(PlayerOwner->GetPawn());
-    if(!P||P->bNoHud||P->bPendingShot)return;
+    if(!P)return;
+    if(P->bTubeTransfer)
+    {
+        DrawRect(FLinearColor::Black,0,0,Canvas->SizeX,Canvas->SizeY);
+        return;
+    }
+    if(P->bNoHud||P->bPendingShot)return;
     const float W=Canvas->SizeX,H=Canvas->SizeY;
     const float S=FMath::Min(W/1650.f,H/985.f);
     if(S<=0)return;
@@ -63,12 +70,13 @@ void AThamesHUD::DrawHUD()
             D.Veil(0x1B333C,.72f,D.Y,true);
             DrawSkyline(D,CX-104,CY-88,1.08f);
             DrawBrand(*P,D,CX-218,CY-44,.86f);
-            D.Print(TEXT("W E S T M I N S T E R      /      S O U T H   B A N K"),CX,CY+69,14,0xC9B08B,1);
+            const bool West=P->Kensington&&FThamesKensington::West(P->Feet);
+            D.Print(West?TEXT("K E N S I N G T O N     /     B A Y S W A T E R"):TEXT("W E S T M I N S T E R      /      S O U T H   B A N K"),CX,CY+69,14,0xC9B08B,1);
             D.Round(CX-188,CY+127,376,2,1,0x38505B);
             double Drift=FMath::Sin(P->UI.Time*2.)*.5+.5;
             D.Round(CX-188+Drift*300,CY+127,76,2,1,0xF1CB91);
             D.Print(TEXT("Unreal Engine     /     NVIDIA RTX™     /     NVIDIA DLSS     /     NVIDIA Reflex"),CX,D.Y-48,13,0x9BAEB4,1,true);
-            D.Print(P->bTour?TEXT("正在准备导览"):TEXT("正在载入河岸街区"),CX,CY+172,17,0xCAD4D6,1);
+            D.Print(West?TEXT("正在载入肯辛顿街区"):P->bTour?TEXT("正在准备导览"):TEXT("正在载入河岸街区"),CX,CY+172,17,0xCAD4D6,1);
             return;
         }
         Box(0,0,U,V,FLinearColor(.0085f,.0165f,.024f,1));

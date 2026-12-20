@@ -24,6 +24,7 @@ struct FThamesOptions
     bool bTest=false,bTestProfile=false;
     bool bDLSSCapable=false,bUsingDLSS=false,bFGCapable=false,bUsingFG=false,bReflexCapable=false;
     bool bIsolateCars=false,bIsolatePeople=false,bAuditShadows=false,bIsolateWheel=false;
+    bool bLegacyVegetation=false;
     bool bApplied=false,bScreenSet=false,bNoLife=false,bNoLights=false,bNoTrees=false;
     FIntPoint Output=FIntPoint(2560,1600);
     FString ResolveName() const;

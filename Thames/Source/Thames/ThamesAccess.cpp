@@ -17,7 +17,7 @@ bool AThamesWalker::BeginOnFootTest(const FString& Targets)
         FVector U;
         for(int j=0;j<3;++j)
         {
-            if(!LexTryParseString(U[j],*V[j])||!FMath::IsFinite(U[j])||FMath::Abs(U[j])>2500.)return false;
+            if(!LexTryParseString(U[j],*V[j])||!FMath::IsFinite(U[j])||FMath::Abs(U[j])>(Kensington&&j==1&&U[j]<0?5300.:2500.))return false;
         }
         FootTargets.Add(U*100.);
     }

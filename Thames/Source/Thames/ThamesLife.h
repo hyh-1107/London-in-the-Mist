@@ -1,6 +1,9 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "ThamesOptions.h"
+#include "ThamesLighting.h"
+#include "ThamesBody.h"
+#include "Async/MappedFileHandle.h"
 #include "ThamesLift.h"
 #include "ThamesConcourse.h"
 #include "Engine/StreamableManager.h"
@@ -54,28 +57,45 @@ struct FThamesLife
         double Next=0;
         bool bEye=false,bCrowd=false,bWater=false,bGull=false,bVehicle=false,bRail=false;
     };
-    struct FPractical
+    struct FPractical : FThamesLighting::FFixture
     {
-        FTransform Base,Mount;
-        FLinearColor Colour;
-        float Power=0,Radius=0,Width=0,Height=0,Cone=0;
+        FTransform Mount;
         float Score=0,Gain=1,Start=0,Target=0;
-        bool bWash=false,bShop=false,bBridge=false,bStreet=false,bFascia=false,bSconce=false,bArcade=false,bLibrary=false,bCanopy=false,bDisplay=false,bDeepCase=false,bCrown=false,bPalace=false,bClock=false;
-
-        bool bEvening=false,bShow=false;
-        int Type=0,Track=-1;
+        bool bShow=false;
         TWeakObjectPtr<ULocalLightComponent> Light;
     };
     TArray<FCompany> Companies;
     TArray<FPractical> Lamps;
+    TArray<int32> NearbyLamps;
+    FVector LightAnchor=FVector::ZeroVector;
+    bool bLightIndexValid=false;
     struct FClip
     {
         uint32 Offset,Count;
         float Period;
         int32 Parent,Kind;
     };
+    // Destruction order matters: unmap the view before closing the file.
+    TUniquePtr<IMappedFileHandle> ClipFile;
+    TUniquePtr<IMappedFileRegion> ClipView;
     TArray<uint8> Keys;
+    const uint8* ClipData() const { return ClipView ? ClipView->GetMappedPtr() : Keys.GetData(); }
     TArray<FClip> Clips;
+    // The source format remains interleaved. Cooked readers keep a single copy
+    // of equal channels and only one sample for a constant channel.
+    struct FCurve
+    {
+        int32 Block,Stride;
+    };
+    struct FPose
+    {
+        FCurve Position,Rotation,Scale;
+    };
+    TArray<TArray<float>> Curves;
+    TArray<FPose> Poses;
+    const float* CurveAt(FCurve C,uint32 I) const { return Curves[C.Block].GetData()+C.Stride*I; }
+    int64 ClipBytes=0,VerifiedKeys=0;
+    bool ReadCurves(FArchive& Reader,bool bVerify);
     TArray<FVector> Deflection;
     int32 KeyBase=0;
     bool OpenClips(int32 Original);
@@ -110,6 +130,17 @@ struct FThamesLife
     TMap<FIntPoint,TArray<int32>> WalkGrid;
     FIntPoint WalkerCell=FIntPoint(MAX_int32,MAX_int32);
     bool OpenPavements(int32 Expected);
+    struct FWestRoad
+    {
+        TArray<FVector3f> Path;
+        double Hz=0,Phase=0;
+        int32 Cars=0;
+    };
+    TArray<FWestRoad> WestRoads;
+    TArray<FTransform> WestCars;
+    int32 WestFirstLane=MAX_int32,WestFirstCompany=INDEX_NONE;
+    bool OpenWestStreets();
+    void StepWestCars(const FVector& Camera,float Delta);
     TMap<int32,FVector> Grips;
     void StepPavements(const FVector& Camera,float Delta);
     int32 OnPavement=0;
@@ -145,12 +176,7 @@ struct FThamesLife
     TWeakObjectPtr<AThamesBindings> Host;
     TWeakObjectPtr<class UPlanarReflectionComponent> RiverMirror;
     void RefreshRiverMirror(const FVector& View);
-    struct FShopPlane
-    {
-        FVector Where,Normal;
-        float HalfWidth=0.f;
-        int32 Id=0;
-    };
+    using FShopPlane=FThamesLighting::FShopPlane;
     TArray<FShopPlane> Displays;
     TWeakObjectPtr<class USceneCaptureComponent2D> PlateView;
     TWeakObjectPtr<class UTextureRenderTarget2D> PlateTarget;
@@ -169,6 +195,8 @@ struct FThamesLife
     TWeakObjectPtr<UStaticMeshComponent> Avatar;
     TWeakObjectPtr<class UPointLightComponent> FaceBounce;
     TSoftObjectPtr<UStaticMesh> AvatarMesh;
+    TSharedPtr<FStreamableHandle> AvatarRequest;
+    bool bAvatarFailed=false;
     FVector EyeCentre;
     FVector EyeAxis;
     FQuat WheelRotation=FQuat::Identity;
@@ -191,8 +219,9 @@ struct FThamesLife
     void StepClock(double Delta,const FVector& Camera);
     void MoveLaunch(double Delta);
     bool PlaceLaunch(const FInstance& Item,FTransform& T) const;
-    double Seconds=0,Elapsed=0,LightTime=-1,ShowersTime=-1;
-    float GaitPhase=0,ActiveGait=0,FloatPose=0,LandPose=0;
+    double Seconds=0,Elapsed=0,LightTime=-1,DistrictTime=-1;
+    ThamesBody::FGait PlayerGait;
+    float FloatPose=0,LandPose=0;
     int32 LastWeather=0,LastQuality=-1;
     float PooledWater=-1.f,DropActivity=0.f;
     int NumLive=0,Pending=0,NumGroups=0;
@@ -202,7 +231,7 @@ struct FThamesLife
     UWorld* World=nullptr;
     bool Open(UWorld* W,FThamesOptions& O);
     void Update(double Delta,const FVector& Camera);
-    void AnimateAvatar(const FVector& Feet,float Yaw,float Speed,float Delta,bool bVisible);
+    void AnimateAvatar(const FVector& Feet,float Yaw,ThamesBody::EView View);
     void SetWeather(bool bForce=false);
     void FirstLight(const FVector& Camera);
     FLinearColor FirstPigment=FLinearColor::Black,FirstResponse=FLinearColor::Black;
@@ -243,7 +272,7 @@ struct FThamesLife
     void StepPopulation(const FVector& Eye,float Delta);
     void StepLights(const FVector& Eye);
     void SampleTracks();
-    void UpdateRain();
+    void UpdateDistricts();
     void SetSky(UTextureCube* Cube);
     FVector SeatOffset(const FVector& Pivot) const;
     bool Ready() const {return bReady&&Pending==0;}

@@ -1,0 +1,84 @@
+# PlaneWalk route 1. Pose checks run after streaming and warm-up.
+0.00 at -3843 12782 513.4 164.27 -88
+1.20 body idle
+1.25 shot 901
+1.55 down W
+2.15 body walking
+2.20 shot 902
+2.60 shot 903
+2.90 up W
+3.85 body idle
+3.90 down S
+4.45 body walking
+4.50 shot 904
+4.85 up S
+5.55 down D
+5.95 body walking
+6.00 shot 905
+6.15 up D
+6.85 down V
+7.05 up V
+7.65 body third
+7.70 shot 906
+8.00 down V
+8.20 up V
+8.45 face 164.27 -88
+8.80 body idle
+8.85 shot 907
+9.20 down F
+9.40 up F
+9.65 body hidden
+9.70 shot 908
+10.00 down F
+10.20 up F
+11.10 body idle
+11.40 at -3843 12782 513.4 164.27 -88
+11.95 down LeftControl
+12.00 down W
+12.60 body stride
+12.65 shot 909
+12.83 up LeftControl
+13.30 body walking
+13.42 down LeftShift
+14.01 body running
+14.04 shot 910
+14.31 shot 911
+14.46 down LeftControl
+14.54 up W
+14.55 up LeftShift
+14.76 body slide
+14.80 shot 912
+15.00 shot 913
+17.17 body recovered
+17.30 up LeftControl
+17.67 body idle
+17.95 down SpaceBar
+18.05 up SpaceBar
+18.18 body air
+18.22 shot 914
+19.25 body idle
+19.45 at -3843 12782 513.4 164.27 -10
+20.05 down V
+20.18 up V
+20.45 down LeftShift
+20.47 down W
+21.19 down RightControl
+21.29 up RightControl
+21.31 up W
+21.32 up LeftShift
+21.50 body thirdslide
+21.55 shot 915
+24.01 body third
+24.05 shot 916
+24.15 down V
+24.28 up V
+24.55 at -3843 12782 513.4 164.27 -50
+25.50 down W
+26.07 body stride
+26.10 down LeftControl
+26.25 up W
+26.38 body slide
+26.40 shot 917
+27.28 body recovered
+27.36 up LeftControl
+27.70 end

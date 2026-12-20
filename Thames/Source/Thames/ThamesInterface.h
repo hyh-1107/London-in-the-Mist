@@ -9,7 +9,7 @@ namespace ThamesUI
     {
         None=0,Play=1,City,Guided,Configure,Exit,Resume,Controls,Home,ToggleMini,Photo,Cancel,Confirm,
         MapExit=24,Find,Clear,ZoomIn,ZoomOut,Locate,All,Go,OpenWeb,OpenMap,Return,Collapse,Expand,
-        Saved,Save,Recent,PrevList,NextList,BaseMap,ResetMap,
+        Saved,Save,Recent,PrevList,NextList,BaseMap,ResetMap,WestPage,
         Setup=60,Music=72,Slower,Faster,Camera,Stop,Legends,Stats,Vista,
         MenuSky=80,Category=100,List=200,Pin=300,Select=400
     };

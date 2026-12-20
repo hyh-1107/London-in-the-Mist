@@ -142,6 +142,12 @@ bool AThamesWalker::AtDoor() const
         FVector::DotProduct(Life.Shop.GetUnitAxis(EAxis::X),Look.Vector())>.17;
 }
 
+const ThamesTube::FStop* AThamesWalker::TubeDestination() const
+{
+    if(!Kensington||bFlying||bWaiting||bTour||bCamera||bInAir||Riding())return nullptr;
+    return ThamesTube::Destination(Feet.X,Feet.Y,Feet.Z);
+}
+
 FString AThamesWalker::Interaction() const
 {
     if(Riding()||NearbyRide()!=EVisit::Shore)return RidePrompt();
@@ -156,6 +162,8 @@ FString AThamesWalker::Interaction() const
         }
         return Life.bOpen?TEXT("E    关门     ·     Foyles 书店"):TEXT("E    推开玻璃门     ·     Foyles 书店");
     }
+    if(const auto* Stop=TubeDestination())
+        return Stop==&ThamesTube::Westminster?TEXT("E    乘地铁前往威斯敏斯特站"):TEXT("E    乘地铁前往南肯辛顿站");
     return FString();
 }
 
@@ -192,6 +200,15 @@ bool AThamesWalker::Use()
         if(Life.Shops.IsValidIndex(Number)){Life.ToggleEntry(Number);return true;}
         Life.bOpen=!Life.bOpen;
         Life.HoldDoor=2.4;
+        return true;
+    }
+    if(const auto* Stop=TubeDestination())
+    {
+        Look=FRotator(-4.,Stop->Yaw,0.);
+        LensShift=FVector2D::ZeroVector;
+        IntroTime=HintTime=0;
+        Preload(FVector(Stop->X,Stop->Y,Stop->Z),true);
+        bTubeTransfer=true;
         return true;
     }
     return false;

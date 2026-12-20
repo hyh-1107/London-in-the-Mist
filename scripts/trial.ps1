@@ -29,7 +29,7 @@ if($Trace -or $FullTrace){
 $Flags+=$ParamsUE
 if((Get-Process -Name blender -ErrorAction SilentlyContinue|Where-Object {$_.WorkingSet64 -gt 3000MB})){throw "Blender still working. Run UE after it exits."}
 $RunInfo=[ordered]@{stage=$Stage;run=$Run;binary=$Exe;mode=if($Present){'presentation'}else{'offscreen'};start=(Get-Date -Format o);command=$Flags}
-$RunInfo |ConvertTo-Json -Depth 4|Set-Content -LiteralPath "$Dest\launch.json" -Encoding utf8NoBOM
+$RunInfo |ConvertTo-Json -Depth 4|Set-Content -LiteralPath "$Dest\launch.json" -Encoding utf8
 $Arguments=$Flags|ForEach-Object {if($_ -match '\s'){'"'+$_+'"'}else{$_}}
 $clock=[Diagnostics.Stopwatch]::StartNew()
 # Delay a new test if an interactive session is already open. During a
@@ -42,7 +42,7 @@ while(!$proc.WaitForExit(2300)){
     $Count=[Diagnostics.Process]::GetProcessesByName('Thames').Count+[Diagnostics.Process]::GetProcessesByName('Thames-Win64-Shipping').Count
     if($Count -gt $MaxProcesses -or [Diagnostics.Process]::GetProcessesByName('blender').Count -gt 0){
         $YieldFile=Join-Path $Dest 'return_gpu.request'
-        if(!(Test-Path -LiteralPath $YieldFile)){'Interactive graphics session detected' |Set-Content -LiteralPath $YieldFile -Encoding utf8NoBOM}
+        if(!(Test-Path -LiteralPath $YieldFile)){'Interactive graphics session detected' |Set-Content -LiteralPath $YieldFile -Encoding utf8}
     }
 }
 $proc.WaitForExit()
@@ -50,7 +50,7 @@ $clock.Stop()
 $RunInfo['seconds']=$clock.Elapsed.TotalSeconds
 $RunInfo['exitCode']=$proc.ExitCode
 $RunInfo['end']=(Get-Date -Format o)
-$RunInfo|ConvertTo-Json -Depth 4|Set-Content -LiteralPath "$Dest\launch.json" -Encoding utf8NoBOM
+$RunInfo|ConvertTo-Json -Depth 4|Set-Content -LiteralPath "$Dest\launch.json" -Encoding utf8
 if(Test-Path -LiteralPath "$Dest\engine.log"){Select-String -LiteralPath "$Dest\engine.log" -Pattern 'THAMES_|Assertion failed|Fatal error|^Log.*: Error:'|Select-Object -Last 10|ForEach-Object {$_.Line}}
 if(Test-Path -LiteralPath "$Dest\finish.json"){
     $Result=Get-Content -LiteralPath "$Dest\finish.json" -Raw

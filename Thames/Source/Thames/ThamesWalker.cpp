@@ -1,9 +1,12 @@
 #include "ThamesWalker.h"
+#include "ThamesKensington.h"
+#include "ThamesWalkPacing.h"
 #include "ThamesSound.h"
 #include "ThamesDistrict.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerInput.h"
 #include "Engine/Engine.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "Engine/GameViewportClient.h"
 #include "Widgets/SWindow.h"
@@ -56,14 +59,21 @@ void AThamesWalker::Initialise(APlayerController* PC)
         PC->PlayerCameraManager->ViewPitchMin=-88.5f;PC->PlayerCameraManager->ViewPitchMax=88.5f;
     }
     Options.Read();
+    bFirstPersonBody=!FParse::Param(FCommandLine::Get(),TEXT("THNoFirstPersonBody"));
+    bStagedStreaming=!FParse::Param(FCommandLine::Get(),TEXT("THLegacyStreaming"));
     bBatch=Options.bTest;
+    if(bBatch && bStagedStreaming)
+    {
+        FParse::Value(FCommandLine::Get(),TEXT("THWalkProbe="),WalkProbeRadius);
+        if(WalkProbeRadius!=16 && WalkProbeRadius!=181)WalkProbeRadius=0;
+    }
     FParse::Value(FCommandLine::Get(),TEXT("THFolder="),RecordPath);
     if(!RecordPath.IsEmpty()){FPaths::NormalizeDirectoryName(RecordPath);IFileManager::Get().MakeDirectory(*RecordPath,true);}
     const bool bOpenMenu=(!bBatch||FParse::Param(FCommandLine::Get(),TEXT("THWelcome")))&&
         !FParse::Param(FCommandLine::Get(),TEXT("THMap"))&&!FParse::Param(FCommandLine::Get(),TEXT("THDirect"));
     if(bOpenMenu){Options.BeforeTitle=Options.Weather;Options.Weather=3;}
     Options.Apply(PC,!Options.bScreenSet);
-    Meter.Begin(Options,RecordPath);
+    Meter.Begin(GetWorld(),Options,RecordPath);
     bContent=Survey.Open()&&Life.Open(GetWorld(),Options);
     if(!bContent)
     {
@@ -74,7 +84,32 @@ void AThamesWalker::Initialise(APlayerController* PC)
     if(Route>=Survey.Routes.Num())Route=13;
     LastGood=Survey.bPilot?FVector(-21510,-33820,466):FVector(27410,-4540,1184);
     LastGoodView=Survey.bPilot?FRotator(0,67.58,0):FRotator(0,193.78,0);
+    Kensington=MakeShared<FThamesKensington>();
+    if(Survey.bPilot||!Kensington->Open())Kensington.Reset();
+    else
+    {
+        WestChart=LoadObject<UTexture2D>(nullptr,TEXT("/Game/Kensington/T_Chart.T_Chart"));
+        if(!WestChart)Kensington.Reset();
+        else
+        {
+            if(!Life.OpenWestStreets())UE_LOG(LogTemp,Warning,TEXT("THAMES_WEST_LIFE catalogue missing or invalid"));
+            // Append only after the entire optional sheet loads. Original route IDs stay stable.
+            for(auto& Guide:Kensington->Guides)
+            {
+                Guide.Name=FString::Printf(TEXT("%02d • %s"),Survey.Routes.Num()+1,*Guide.Name);
+                Survey.Routes.Add(MoveTemp(Guide));
+            }
+            Kensington->Guides.Reset();
+        }
+    }
     BootTest();
+    int32 Destination=0;
+    if(Kensington&&FParse::Value(FCommandLine::Get(),TEXT("THKensington="),Destination)
+        &&Destination>=1&&Destination<=Kensington->Stops.Num())
+        GoToLocation(PC,ThamesLocalGuide::GalleryCount+Destination-1);
+    if(FPlatformProperties::RequiresCookedData()&&bStagedStreaming&&!Survey.bPilot&&!WalkProbeRadius&&!MeshProbe&&
+        !FParse::Param(FCommandLine::Get(),TEXT("THNoWalkPacing")))
+        WalkPacing=MakeShared<FThamesWalkPacing>(bBatch&&FParse::Param(FCommandLine::Get(),TEXT("THCellEvents")));
     if(FParse::Param(FCommandLine::Get(),TEXT("THMap")))ShowPlan(PC,true);
     if(bMovie||!FParse::Param(FCommandLine::Get(),TEXT("NoSound")))
     {
@@ -94,20 +129,50 @@ void AThamesWalker::EndPlay(const EEndPlayReason::Type Reason)
     if(auto* W=GetWorld()->GetSubsystem<UWorldPartitionSubsystem>())W->UnregisterStreamingSourceProvider(this);
     CloseQuery(Cast<APlayerController>(Controller));
     if(Ambience)Ambience->Release();
+    MeshProbe.Reset();
+    Kensington.Reset();
+    WalkPacing.Reset();
     Life.Close();Meter.Close();
     Super::EndPlay(Reason);
 }
 bool AThamesWalker::GetStreamingSources(TArray<FWorldPartitionStreamingSource>& Out) const
 {
     if(!bBooted||!bContent)return false;
-    auto Add=[&](FName Id,FVector P,EStreamingSourcePriority Pri)
+    auto Add=[&](FName Id,FVector P,EStreamingSourcePriority Pri, EStreamingSourceTargetState State=EStreamingSourceTargetState::Activated)
     {
-        auto& T=Out.Emplace_GetRef(Id,P,Look,EStreamingSourceTargetState::Activated,false,Pri,false);
+        auto& T=Out.Emplace_GetRef(Id,P,Look,State,false,Pri,false);
         T.bUseVelocityContributionToCellsSorting=true;
     };
     Add(TEXT("Thames_View"),CameraPosition,EStreamingSourcePriority::High);
-    if(FVector::DistSquared2D(CameraPosition,Lead)>22500)Add(TEXT("Thames_Ahead"),Lead,EStreamingSourcePriority::Normal);
-    if(FVector::DistSquared2D(CameraPosition,Trail)>250000)Add(TEXT("Thames_Back"),Trail,EStreamingSourcePriority::Low);
+    // Keep the full near field (including collision). Let WP order and cancel speculative IO.
+    const bool Stage=bStagedStreaming && !bCamera && !bFlying && !Riding();
+    if(FVector::DistSquared2D(CameraPosition,Lead)>22500)
+    {
+        if(Stage)
+        {
+            Add(TEXT("Thames_Next"),FMath::Lerp(CameraPosition,Lead,.4),EStreamingSourcePriority::Normal);
+            Add(TEXT("Thames_Ahead"),Lead,EStreamingSourcePriority::Normal,EStreamingSourceTargetState::Loaded);
+            // Experiment only. Both probes reach 8 m beyond the Pedestrian horizon.
+            // The small disk separates contacts at a shared corner. Neither replaces
+            // a normal source or activates collision ahead of the player.
+            if(WalkProbeRadius && FVector::DistSquared2D(CameraPosition,Lead)>FMath::Square(3000.))
+            {
+                const FVector Direction=(Lead-CameraPosition).GetSafeNormal2D();
+                const FVector Centre=Lead+Direction*((181+8-WalkProbeRadius)*100.);
+                Add(TEXT("Thames_WalkProbe"),Centre,EStreamingSourcePriority::Low,EStreamingSourceTargetState::Loaded);
+                auto& Probe=Out.Last();
+                Probe.TargetBehavior=EStreamingSourceTargetBehavior::Include;
+                Probe.TargetGrids.Add(TEXT("Pedestrian"));
+                auto& Shape=Probe.Shapes.AddDefaulted_GetRef();
+                Shape.bUseGridLoadingRange=false;
+                Shape.Radius=WalkProbeRadius*100.f;
+            }
+        }
+        else Add(TEXT("Thames_Ahead"),Lead,EStreamingSourcePriority::Normal);
+    }
+    if(FVector::DistSquared2D(CameraPosition,Trail)>250000)
+        Add(TEXT("Thames_Back"),Trail,EStreamingSourcePriority::Low,
+            Stage?EStreamingSourceTargetState::Loaded:EStreamingSourceTargetState::Activated);
     return true;
 }
 void AThamesWalker::CalcCamera(float Delta,FMinimalViewInfo& Out)
@@ -131,6 +196,7 @@ void AThamesWalker::CalcCamera(float Delta,FMinimalViewInfo& Out)
 }
 bool AThamesWalker::CheckStreaming()
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(Thames_CheckStreaming);
     auto* Partition=GetWorld()->GetSubsystem<UWorldPartitionSubsystem>();
     return !Partition||Partition->IsStreamingCompleted(this);
 }
@@ -138,11 +204,16 @@ void AThamesWalker::Preload(const FVector& P,bool bRequireGround)
 {
     if(Riding())Leave(false);
     StopJump();
+    bTubeTransfer=false;
     bStop=false;bWaiting=true;bStand=bRequireGround;bStreaming=true;TravelTimer=0;WaitTicks=0;
     Steady=0;LandingWait=0;Speed=TravelDirection=FVector::ZeroVector;
+    LatchedSpeed=0;
+    Life.PlayerGait={};
+    Slide={};
+    SlideHeading=FVector::ZeroVector;
     Feet=P;Body=P;CurrentEye=Feet.Z+EyeHeight;
     CameraPosition=Feet+FVector(0,0,EyeHeight);
-    Lead=Trail=CameraPosition;
+    Lead=Trail=CameraPosition;PredictionScale=.65f;
     SetActorLocation(Feet,false,nullptr,ETeleportType::TeleportPhysics);
     bFirst=true;AvatarYaw=Look.Yaw;FollowArm=325;
     if(auto* PC=Cast<APlayerController>(Controller))if(PC->PlayerCameraManager)PC->PlayerCameraManager->SetGameCameraCutThisFrame();
@@ -152,10 +223,26 @@ void AThamesWalker::IsReady(float Delta)
     if(!bWaiting)return;
     TravelTimer+=Delta;WaitTicks++;
     if(WaitTicks<3)return;
+    const bool West=Kensington&&FThamesKensington::West(Feet)&&bStand;
+    if(West&&!Kensington->Ready)
+    {
+        bStreaming=true;Steady=0;
+        if(!Kensington->Failed&&TravelTimer<45.f)return;
+        UE_LOG(LogTemp,Error,TEXT("Kensington arrival failed at %s"),*Feet.ToString());
+        if(bBatch){GroundMiss++;FinishTest(false);return;}
+        Visit(0);Notify(TEXT("肯辛顿分块未就绪，已返回金禧步行桥"),5);return;
+    }
     bStreaming=!CheckStreaming();
     if(bStreaming||!Life.Ready())
     {
         Steady=0;
+        if(bTubeTransfer)
+        {
+            if(TravelTimer<45.f)return;
+            UE_LOG(LogTemp,Error,TEXT("Tube streaming timed out at %s"),*Feet.ToString());
+            if(bBatch){GroundMiss++;FinishTest(false);return;}
+            Visit(0);Notify(TEXT("地铁站未就绪，已返回金禧步行桥"),5);return;
+        }
         if(TravelTimer<19)return;
     }
     Steady+=Delta;
@@ -170,6 +257,12 @@ void AThamesWalker::IsReady(float Delta)
             {
                 UE_LOG(LogTemp,Error,TEXT("THAMES_FOOT_TEST unsafe arrival %s"),*Feet.ToString());
                 GroundMiss++;FinishTest(false);return;
+            }
+            if(West||bTubeTransfer)
+            {
+                UE_LOG(LogTemp,Error,TEXT("Unsafe district arrival at %s"),*Feet.ToString());
+                if(bBatch){GroundMiss++;FinishTest(false);return;}
+                Visit(0);Notify(TEXT("落脚处无法站立，已返回金禧步行桥"),5);return;
             }
             if(bPlaceTest)
             {
@@ -190,6 +283,7 @@ void AThamesWalker::IsReady(float Delta)
             Feet=Contact;LastGood=Feet;LastGoodView=Look;CurrentEye=Feet.Z+EyeHeight;Body=Feet;
         }
     }
+    bTubeTransfer=false;
     bWaiting=false;FadeTime=bBatch?0:.43f;
     SetRouteStatus(TEXT("READY"));
 }
@@ -199,7 +293,7 @@ bool AThamesWalker::Ray(const FVector& A,const FVector& B,FHitResult& Hit) const
     P.bReturnPhysicalMaterial=false;P.bReturnFaceIndex=false;
     return GetWorld()->LineTraceSingleByChannel(Hit,A,B,ECC_Visibility,P);
 }
-bool AThamesWalker::Floor(const FVector& P,FVector& Contact,bool bDeep) const
+bool AThamesWalker::Floor(const FVector& P,FVector& Contact,bool bDeep,FVector* Surface) const
 {
     static const FVector Offsets[]={FVector(0),FVector(8.9,0,0),FVector(-8.9,0,0),FVector(0,8.9,0),FVector(0,-8.9,0)};
     for(auto& Offset:Offsets)
@@ -209,6 +303,7 @@ bool AThamesWalker::Floor(const FVector& P,FVector& Contact,bool bDeep) const
         if(Ray(A,A-FVector(0,0,bDeep?1422:63.1),Hit)&&FMath::Abs(Hit.ImpactNormal.Z)>.591)
         {
             Contact=FVector(P.X,P.Y,Hit.ImpactPoint.Z);
+            if(Surface)*Surface=Hit.ImpactNormal;
             return true;
         }
     }
@@ -219,7 +314,7 @@ bool AThamesWalker::CanStand(const FVector& P) const
     FHitResult Hit;
     return !Ray(P+FVector(0,0,31.9),P+FVector(0,0,EyeHeight+19.7),Hit);
 }
-bool AThamesWalker::Step(const FVector& P,const FVector& D,FVector& Result) const
+bool AThamesWalker::Step(const FVector& P,const FVector& D,FVector& Result,FVector* Surface) const
 {
     if(D.IsNearlyZero(.0001)){Result=P;return true;}
     if(!Life.Shops.IsEmpty()&&Life.DoorBlocks(P,P+D))return false;
@@ -243,7 +338,7 @@ bool AThamesWalker::Step(const FVector& P,const FVector& D,FVector& Result) cons
         const FVector A=P+Right*Offset+FVector(0,0,H);
         if(Ray(A,A+Unit*(Size+(H<42?1.7:17.)),Hit))return false;
     }
-    if(!Floor(P+D,Result)||FMath::Abs(Result.Z-P.Z)>28.03)return false;
+    if(!Floor(P+D,Result,false,Surface)||FMath::Abs(Result.Z-P.Z)>28.03)return false;
     return CanStand(Result);
 }
 void AThamesWalker::Walk(const FVector& Move)
@@ -418,6 +513,7 @@ void AThamesWalker::UpdateInput(APlayerController* PC,float Delta)
 {
     if((bNoHud||bBatch)&&!bKeyTest&&!bPanelTest&&!bRehearsal)return;
     auto Down=[PC](FKey K){return PC->IsInputKeyDown(K);};
+    if(bTubeTransfer)return;
     if(bAtlas){MapKeys(PC);return;}
     if(UI.bTitle&&bWaiting)return;
     SampleInterface(PC);
@@ -594,13 +690,22 @@ void AThamesWalker::UpdateInput(APlayerController* PC,float Delta)
         if(!bCamera)LensShift=FVector2D::ZeroVector;
     }
     const bool Fast=Down(EKeys::LeftShift)||Down(EKeys::RightShift);
-    bPrecision=Down(EKeys::LeftControl)||Down(EKeys::RightControl);
+    const bool FineCamera=bFlying&&(Down(EKeys::LeftControl)||Down(EKeys::RightControl));
+    if(!bFlying&&!bCamera&&!bTour&&!Riding()&&!bInAir&&!bWaiting&&
+        (Press(EKeys::LeftControl)||Press(EKeys::RightControl))&&!TravelDirection.IsNearlyZero()&&
+        Slide.Start(LatchedSpeed))
+        SlideHeading=TravelDirection.GetSafeNormal2D();
+    if(Slide.Active&&!bInAir&&!bFlying&&!bCamera&&!bTour&&!Riding())
+    {
+        bSlideMoving=Down(EKeys::W)||Down(EKeys::S)||Down(EKeys::A)||Down(EKeys::D);
+        return;
+    }
     const double Forward=int(Down(EKeys::W))-int(Down(EKeys::S));
     const double Right=int(Down(EKeys::D))-int(Down(EKeys::A));
     const double Up=bFlying?(int(Down(EKeys::E))-int(Down(EKeys::Q))):0;
     if(bTour&&Forward==0&&Right==0)
     {
-        PathSpeed=Fast?393.:bPrecision?82.:156.;
+        PathSpeed=Fast?393.:156.;
         return;
     }
     if(Forward!=0||Right!=0||Up!=0)
@@ -610,13 +715,17 @@ void AThamesWalker::UpdateInput(APlayerController* PC,float Delta)
     }
     const FRotator Flat(0,Look.Yaw,0);
     const FVector Direction=((bFlying?Look:Flat).Vector()*Forward+FRotationMatrix(Flat).GetUnitAxis(EAxis::Y)*Right+FVector::UpVector*Up).GetSafeNormal();
-    const double Pace=(bFlying?(Fast?2730.:bPrecision?97.:711.):(Fast?438.:bPrecision?77.:162.))*Options.SpeedScale;
+    const double Pace=(bFlying?(Fast?2730.:FineCamera?97.:711.):(Fast?438.:162.))*Options.SpeedScale;
     const double TravelPace=Riding()?(AboardMode==EVisit::Eye?91.:FMath::Min(182.,Pace)):Pace;
     Speed=FMath::VInterpTo(Speed,Direction*TravelPace,Delta,bInAir?(Direction.IsNearlyZero()?1.64f:4.2f):(Direction.IsNearlyZero()?13.1f:9.7f));
     if(Speed.SizeSquared()<.75)Speed=FVector::ZeroVector;
 }
 void AThamesWalker::Advance(float Delta)
 {
+    const bool Away=bFlying||bCamera||bTour||Riding()||bWaiting;
+    if(Away||bAtlas||bHelp||UI.bTitle||LensDial>=0||bInAir)Slide.Stop();
+    Slide.UpdatePose(Delta);
+    if(Away)Slide.Blend=0.;
     if(Riding()){RideStep(Delta);return;}
     if(bAtlas||bHelp||UI.bTitle||LensDial>=0||bWaiting)return;
     const FVector Before=Feet;
@@ -630,10 +739,39 @@ void AThamesWalker::Advance(float Delta)
     {
         if(bFlying)
         {
-            Feet+=Speed*Delta;Feet.Z=FMath::Clamp(Feet.Z,-1200.,220000.);
+            Feet+=Speed*Delta;Feet.Z=FMath::Clamp(Feet.Z,Kensington&&FThamesKensington::West(Feet)?-3000.:-1200.,220000.);
             Feet.X=FMath::Clamp(Feet.X,-1000000.,1000000.);Feet.Y=FMath::Clamp(Feet.Y,-1000000.,1000000.);
         }
         else if(bInAir)JumpMotion(Delta);
+        else if(Slide.Active)
+        {
+            // Keep the same 11 cm collision bound as walking. Update the
+            // grade after each accepted step, without extra scene queries.
+            const double UpperSpeed=FMath::Min(ThamesBody::FSlide::MaxSpeed,Slide.Velocity()+441.*Delta);
+            const int Count=FMath::Max(1,FMath::CeilToInt(float(Delta*UpperSpeed/11.)));
+            for(int Index=0;Index<Count&&Slide.Active;++Index)
+            {
+                auto Next=Slide;
+                const double Distance=Next.Move(double(Delta)/Count);
+                if(Distance<=.0001){Slide=Next;break;}
+                FVector Contact,Surface=FVector::UpVector;
+                ++GroundChecks;
+                if(!Step(Feet,SlideHeading*Distance,Contact,&Surface)||Life.TrafficAhead(Feet,Contact))
+                {
+                    ++Blocked;
+                    Slide.Stop();
+                    Speed=FVector::ZeroVector;
+                    break;
+                }
+                Next.Ground(Distance,Feet.Z-Contact.Z,FVector::DotProduct(Surface,SlideHeading),Surface.Z);
+                Feet=Contact;
+                Slide=Next;
+                // Do not carry the boost into the ordinary braking tail after key-up.
+                Speed=SlideHeading*Slide.Velocity();
+                if(!Slide.Active&&!bSlideMoving)
+                    Speed=FVector::ZeroVector;
+            }
+        }
         else if(!Speed.IsNearlyZero())Walk(Speed*Delta);
         Travelled+=FVector::Dist2D(Feet,Before);
     }
@@ -653,7 +791,7 @@ void AThamesWalker::PrepareView(float Delta)
     if(!(bAtlas||bHelp||LensDial>=0))LandingDip=FMath::Max(0.,LandingDip-Delta*6.2);
     if(bFirst||bFlying||Riding())CurrentEye=Feet.Z+EyeHeight;
     else CurrentEye=FMath::FInterpTo(CurrentEye,float(Feet.Z)+EyeHeight,Delta,17.f);
-    Body=FVector(Feet.X,Feet.Y,CurrentEye-EyeHeight-3.9*FMath::Sin(LandingDip*UE_DOUBLE_PI));
+    Body=FVector(Feet.X,Feet.Y,CurrentEye-EyeHeight-68.*Slide.Amount()-3.9*FMath::Sin(LandingDip*UE_DOUBLE_PI));
     Fov=FMath::FInterpTo(Fov,GoalFov,Delta,9.f);
     CameraPosition=Body+FVector(0,0,EyeHeight);
     float Show=0;
@@ -674,11 +812,32 @@ void AThamesWalker::PrepareView(float Delta)
     }
     Life.FloatPose=bInAir?float(FMath::Clamp(AirAge*8.5,0.,1.)*FMath::Clamp((Feet.Z-LaunchPoint.Z+11.)/34.,.48,1.)):0.f;
     Life.LandPose=FMath::Sin(float(LandingDip)*PI);
-    Life.AnimateAvatar(Feet,AvatarYaw,bWaiting||bAtlas||bHelp||bStop||UI.bTitle?0:LatchedSpeed,Delta,!UI.bTitle&&bThird&&Show>46);
+    const bool Hidden=UI.bTitle||bWaiting||bFlying||bCamera;
+    const auto View=ThamesBody::View(bThird,Show,Hidden,bFirstPersonBody);
+    const bool Paused=bAtlas||bHelp||bStop||LensDial>=0;
+    const FVector Ahead=FRotator(0,Look.Yaw,0).Vector();
+    const FVector Right(-Ahead.Y,Ahead.X,0);
+    Life.PlayerGait.Advance(View,bMovie?1./MovieFps:Delta,Paused?0.f:LatchedSpeed,
+        FVector::DotProduct(TravelDirection,Ahead),FVector::DotProduct(TravelDirection,Right),
+        bInAir,Life.FloatPose,Slide.Amount());
+    Life.PlayerGait.Grade=float(Slide.Grade);
+    // Move only the render proxy. The eye, collision sweeps, interaction rays,
+    // streaming source and the logical position on a moving deck stay put.
+    if(View==ThamesBody::EView::First)
+        Life.AnimateAvatar(Feet-Ahead*(ThamesBody::EyeLead-33.*Slide.Amount()),float(Look.Yaw)+Life.PlayerGait.Turn,View);
+    else
+        Life.AnimateAvatar(Feet,AvatarYaw,View);
     float Range=Life.Host.IsValid()?Life.Host->PrefetchMetres:44.f;
     float Keep=Life.Host.IsValid()?Life.Host->RetentionMetres:24.f;
     if(!bWaiting)
     {
+        if(bStagedStreaming && !bCamera && !bFlying && !Riding())
+        {
+            // Smooth the prediction itself so one slow frame cannot move the horizon abruptly.
+            const float Factor=FMath::GetMappedRangeValueClamped(FVector2f(0,400),FVector2f(.65f,1.1f),LatchedSpeed);
+            PredictionScale=FMath::FInterpTo(PredictionScale,Factor,Delta,2.f);
+            Range*=PredictionScale;
+        }
         const FVector Heading=TravelDirection.IsNearlyZero()?Look.Vector().GetSafeNormal2D():TravelDirection;
         FVector Target=CameraPosition+Heading*Range*100;
         if(bTour)Target=Survey.Routes[Route].Sample(RouteAt+RouteSign*Range*100).Feet;
@@ -716,6 +875,8 @@ void AThamesWalker::Tick(float Delta)
         FadeTime=FMath::Max(0.f,FadeTime-Safe);
     }
     if(!bBatch||bKeyTest||bPanelTest||bRehearsal)UpdateInput(PC,Safe);
+    if(bHelp&&SkyPlates&&!SkyPlates->GetResource())SkyPlates->UpdateResource();
+    if(Kensington)Kensington->Update(Life.Host.Get(),Feet,bWaiting,Safe,Options.Weather);
     IsReady(Safe);
     Life.StepClock(bWaiting?0.:(bMovie?1./MovieFps:double(Safe)),CameraPosition);
     if(!bWaiting)
@@ -723,16 +884,19 @@ void AThamesWalker::Tick(float Delta)
         if((StreamingPoll-=Safe)<=0){bStreaming=!CheckStreaming();StreamingPoll=.115f;}
         if(!bTourTest||TestStart>0)Advance(bMovie?float(1./MovieFps):Safe);
     }
-    PrepareView(Safe);
     if(!bWaiting&&bTourTest&&TestStart<=0)LatchedSpeed=0;
+    PrepareView(Safe);
     Life.bVisitor=!UI.bTitle&&!bFlying&&!bWaiting&&!Riding();Life.Visitor=Feet;
     Life.bRidingCabin=AboardMode==EVisit::Eye;
     if(Life.bRidingCabin)Life.ActivePivot=Cabin;
     Life.Update(bWaiting?0.:(bMovie?1./MovieFps:double(Safe)),CameraPosition);
     if(Ambience)
     {
-        Ambience->Listen(Life,CameraPosition,Look,Options.Weather,bWaiting||bFlying||bAtlas||bHelp||bStop||bInAir||UI.bTitle?0:LatchedSpeed,Options.Audio,bWaiting,bMovie?float(1./MovieFps):Safe);
+        Ambience->Listen(Life,CameraPosition,Look,Options.Weather,bWaiting||bFlying||bAtlas||bHelp||bStop||bInAir||Slide.Blend>0.||UI.bTitle?0:LatchedSpeed,Options.Audio,bWaiting,bMovie?float(1./MovieFps):Safe);
     }
+    if(WalkPacing)
+        WalkPacing->Update(Lead,TravelDirection,LatchedSpeed,Delta,
+            !bWaiting&&!bCamera&&!bFlying&&!Riding()&&!UI.bTitle&&!bAtlas&&!bHelp&&!bStop,Meter);
     PC->SetControlRotation(Look);
     Meter.Measure(GetWorld(),CameraPosition,Look,bStreaming,Life.NumLive,Life.ActiveLights.Num(),Life.Pending);
     if(bBatch)TestFrame(Safe);

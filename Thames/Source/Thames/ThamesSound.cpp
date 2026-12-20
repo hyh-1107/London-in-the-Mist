@@ -252,7 +252,14 @@ void UThamesSound::Listen(const FThamesLife& Life,const FVector& P,const FRotato
     Level(8,(1-FMath::SmoothStep(11.f,117.f,Dist[8]))*.823f,LR[8]*.727f);
     Level(9,Road*(Weather==6?.36f:.86f),LR[6]*.83f,1.07f);
     Level(10,Mode==1?.86f:0.f);
-    if(Pace>8&&!bTransition)
+    if(Life.PlayerGait.First||Life.PlayerGait.Run>0.f)
+    {
+        // The two contact poses are half a cycle apart. Do not run an
+        // independent distance clock against the visible feet.
+        Travel=0;
+        if(Life.PlayerGait.Contact&&Pace>8&&!bTransition)++Step;
+    }
+    else if(Pace>8&&!bTransition)
     {
         Travel+=Pace*Delta;
         if(Travel>=FMath::Lerp(76.f,106.f,FMath::Clamp((Pace-160.f)/266.f,0.f,1.f)))

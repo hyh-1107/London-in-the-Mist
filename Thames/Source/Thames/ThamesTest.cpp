@@ -1,10 +1,15 @@
 #include "ThamesWalker.h"
+#include "ThamesKensington.h"
+#include "ThamesWalkPacing.h"
+#include "ThamesMeshProbe.h"
 #include "ThamesSound.h"
 #include "ThamesAtlas.h"
 #include "InputKeyEventArgs.h"
 #include "InputCoreTypes.h"
 #include "ThamesDistrict.h"
 #include "Engine/Engine.h"
+#include "Engine/Texture2D.h"
+#include "HAL/IConsoleManager.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -67,6 +72,17 @@ void AThamesWalker::BootTest()
     }
     if(RecordPath.IsEmpty())RecordPath=FPaths::ProjectSavedDir()/TEXT("SurveyTrial");
     IFileManager::Get().MakeDirectory(*RecordPath,true);
+    FString MeshMode;
+    if(FParse::Value(Arg,TEXT("THMeshProbe="),MeshMode))
+    {
+        MeshProbe=MakeShared<FThamesMeshProbe>();
+        if(!bStagedStreaming||WalkProbeRadius||TestRoute!=11||!MeshProbe->Init(MeshMode,RecordPath))
+        {
+            MeshProbe.Reset();FinishTest(false);return;
+        }
+        FCoreDelegates::OnBeginFrame.AddSP(MeshProbe.ToSharedRef(),&FThamesMeshProbe::FrameBegin);
+        FCoreDelegates::OnEndFrame.AddSP(MeshProbe.ToSharedRef(),&FThamesMeshProbe::FrameEnd);
+    }
     if(BeginRehearsal())return;
     FString Requests;
     if(FParse::Value(Arg,TEXT("THShots="),Requests))
@@ -217,11 +233,92 @@ void AThamesWalker::TestFrame(float Delta)
         }
     }
 #endif
+    const bool WestQA=FParse::Param(FCommandLine::Get(),TEXT("THWestQA"));
     if(bWaiting)
     {
         // A batch can be hours long. Limit a single unresolved transfer
         // instead of expiring a new, healthy view after the third minute.
-        if((bShot ? Now-ShotLoadStarted : Meter.Total)>180.&&TestStart==0){UE_LOG(LogTemp,Error,TEXT("Trial streaming timed out"));FinishTest(false);}
+        if((bShot ? Now-ShotLoadStarted : (WestQA?TravelTimer:Meter.Total))>180.&&TestStart==0){UE_LOG(LogTemp,Error,TEXT("Trial streaming timed out"));FinishTest(false);}
+        return;
+    }
+    if(WestQA)
+    {
+        if(!Kensington||bFlying||bTour||GroundMiss){FinishTest(false);return;}
+        if(++WaitFrames<8)return;
+        WaitFrames=0;
+        auto* PC=Cast<APlayerController>(Controller);
+        if(!PC){FinishTest(false);return;}
+        // After the map round trip, start at the gates and take the same
+        // interaction as E twice. Check arrival before issuing the next leg.
+        const int32 TubeStage=WestTrial-FThamesKensington::Count-2;
+        if(TubeStage>=0)
+        {
+            const bool Platform=TubeStage==1;
+            const auto& Stop=Platform?ThamesTube::SouthKensington:ThamesTube::Westminster;
+            const auto* To=Platform?&ThamesTube::Westminster:&ThamesTube::SouthKensington;
+            const bool Resident=Kensington->HasCellResources();
+            FVector Ground,Next;
+            const bool Pass=!bTubeTransfer&&Kensington->Ready&&Resident==Platform&&
+                FVector::Dist(Feet,FVector(Stop.X,Stop.Y,Stop.Z))<28.04&&
+                Floor(Feet,Ground)&&CanStand(Ground)&&Step(Feet,FRotator(0.,Stop.Yaw,0.).Vector()*9.,Next)&&
+                TubeDestination()==To&&Interaction().StartsWith(TEXT("E "));
+            UE_LOG(LogTemp,Display,TEXT("THAMES_TUBE stage=%d pass=%d cells=%d at=%s"),TubeStage,Pass,Resident,*Feet.ToString());
+            if(!Pass||TubeStage==2){FinishTest(Pass);return;}
+            if(!Use()||!bTubeTransfer||!bWaiting||TubeDestination()){FinishTest(false);return;}
+            ++WestTrial;
+            return;
+        }
+        if(WestTrial>0)
+        {
+            const bool Back=WestTrial>FThamesKensington::Count;
+            const FVector Target=Back?StandingPlace(0):Kensington->Stops[WestTrial-1].Feet();
+            FVector Ground,Next;
+            bool Pass=FVector::Dist(Feet,Target)<28.04&&Floor(Feet,Ground)&&CanStand(Ground);
+            if(Pass&&!Back)
+            {
+                // Exercise Chaos sweeps and the actual walking rays at each stop.
+                Pass=false;
+                for(int32 Direction=0;Direction<8&&!Pass;++Direction)
+                    Pass=Step(Feet,FRotator(0,Direction*45.,0).Vector()*9.,Next);
+            }
+            UE_LOG(LogTemp,Display,TEXT("THAMES_WEST stop=%d pass=%d at=%s"),WestTrial,Pass,*Feet.ToString());
+            if(!Pass){FinishTest(false);return;}
+            if(Back)
+            {
+                const auto& Gate=ThamesTube::Westminster;
+                Preload(FVector(Gate.X,Gate.Y,Gate.Z),true);
+                ++WestTrial;
+                return;
+            }
+        }
+        const bool ReturnTrip=WestTrial==FThamesKensington::Count;
+        const int32 Destination=ReturnTrip?0:ThamesLocalGuide::GalleryCount+WestTrial;
+        const FVector Before=Feet;
+        ShowPlan(PC,true);
+        if(WestTrial==0)
+        {
+            UI.Query=TEXT("IC");IndexPlaces();
+            if(!bWestPage||UI.Search.IsEmpty()||UI.Search[0]!=Destination){FinishTest(false);return;}
+            GuideAction(PC,ThamesUI::Select);
+            GuideAction(PC,ThamesUI::Save);
+            GuideAction(PC,ThamesUI::Locate);
+            if(bWestPage||!UI.Stars.Contains(Destination)){FinishTest(false);return;}
+            GuideAction(PC,ThamesUI::Saved);
+            if(!UI.Search.Contains(Destination)){FinishTest(false);return;}
+            GuideAction(PC,ThamesUI::List+Destination);
+            if(!bWestPage||UI.Selected!=Destination||!Feet.Equals(Before)){FinishTest(false);return;}
+            GuideAction(PC,ThamesUI::Save);
+            GuideAction(PC,ThamesUI::WestPage);
+        }
+        if(bWestPage==ReturnTrip)GuideAction(PC,ThamesUI::WestPage);
+        if(bWestPage==ReturnTrip||!UI.Search.Contains(Destination)){FinishTest(false);return;}
+        // Exercise the actual marker/list, detail card and Go actions in both regions.
+        GuideAction(PC,(WestTrial%2?ThamesUI::List:ThamesUI::Pin)+Destination);
+        if(!bAtlas||UI.bCollapsed||UI.Selected!=Destination||UI.History.IsEmpty()||
+           UI.History[0]!=Destination||bWaiting||!Feet.Equals(Before)){FinishTest(false);return;}
+        GuideAction(PC,ThamesUI::Go);
+        if(bAtlas||!bWaiting){FinishTest(false);return;}
+        ++WestTrial;
         return;
     }
     if(bShot)
@@ -258,6 +355,7 @@ void AThamesWalker::TestFrame(float Delta)
         SetRouteStatus(TEXT("START"));TRACE_BOOKMARK(TEXT("Thames measured interval begins"));
     }
     TestAge=bMovie?MovieIndex/MovieFps:Now-TestStart;
+    if(MeshProbe&&!MeshProbe->Tick(TestAge,Meter)){FinishTest(false);return;}
     if(bRehearsal){Rehearse(Delta);return;}
     if(bKeyTest)ExerciseControls(Delta);
     if(bPanelTest){InspectPanel();if(bDone)return;}
@@ -337,14 +435,30 @@ void AThamesWalker::FinishTest(bool OK)
         OK=OK&&bPanelPassed;
         UE_LOG(LogTemp,Display,TEXT("THAMES_PANEL pass=%d actions=%d"),OK,MenuStage);
     }
+    if(MeshProbe)
+    {
+        OK=MeshProbe->Save(RecordPath,Meter.Start)&&OK;
+        MeshProbe.Reset();
+    }
+    if(!BodyChecks.IsEmpty()&&!RecordPath.IsEmpty())
+        OK=FFileHelper::SaveStringToFile(BodyChecks,*(RecordPath/TEXT("body.csv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)&&OK;
+    if(WalkPacing){WalkPacing->Save(RecordPath);WalkPacing.Reset();}
     bDone=true;SetRouteStatus(OK?TEXT("COMPLETE"):TEXT("INCOMPLETE"));
     TRACE_BOOKMARK(TEXT("Thames measured interval ends"));
     Meter.Phase=2;
     Meter.Close();
     if(FParse::Param(FCommandLine::Get(),TEXT("THCloseTrace")))
         if(auto* PC=Cast<APlayerController>(Controller))PC->ConsoleCommand(TEXT("Trace.Stop"));
-    FString Json=FString::Printf(TEXT("{\"ok\":%s,\"frames\":%lld,\"elapsed\":%.4f,\"segment\":%.4f,\"shots\":%d,\"walk_m\":%.3f,\"ground_checks\":%d,\"missing_floor\":%d,\"blocked\":%d,\"route\":%d,\"free\":%d,\"flight\":%d,\"movie_frames\":%d}"),
-        OK?TEXT("true"):TEXT("false"),Meter.Frames,Meter.Total,TestAge,ShotIndex,Travelled/100,GroundChecks,GroundMiss,Blocked,Route+1,bAutoWalk,bFlying,MovieIndex);
+    auto ReadSetting=[](const TCHAR* Name)
+    {
+        const auto* CVar=IConsoleManager::Get().FindConsoleVariable(Name);
+        return CVar?CVar->GetInt():-1;
+    };
+    FString Json=FString::Printf(TEXT("{\"ok\":%s,\"frames\":%lld,\"elapsed\":%.4f,\"segment\":%.4f,\"shots\":%d,\"walk_m\":%.3f,\"ground_checks\":%d,\"missing_floor\":%d,\"blocked\":%d,\"route\":%d,\"free\":%d,\"flight\":%d,\"movie_frames\":%d,\"clip_bytes\":%lld,\"verified_keys\":%lld,\"driver_cache\":%d,\"pso_log\":%d,\"pso_save\":%d,\"sky_texture\":%d,\"parallel_gc\":%d,\"incremental_gc\":%d,\"walk_probe_m\":%d}"),
+        OK?TEXT("true"):TEXT("false"),Meter.Frames,Meter.Total,TestAge,ShotIndex,Travelled/100,GroundChecks,GroundMiss,Blocked,Route+1,bAutoWalk,bFlying,MovieIndex,Life.ClipBytes,Life.VerifiedKeys,
+        ReadSetting(TEXT("D3D12.PSO.DriverOptimizedDiskCache")),ReadSetting(TEXT("r.ShaderPipelineCache.LogPSO")),
+        ReadSetting(TEXT("r.ShaderPipelineCache.SaveUserCache")),int(SkyPlates&&SkyPlates->GetResource()),
+        ReadSetting(TEXT("gc.AllowParallelGC")),ReadSetting(TEXT("gc.AllowIncrementalReachability")),WalkProbeRadius);
     if(!RecordPath.IsEmpty())FFileHelper::SaveStringToFile(Json,*(RecordPath/TEXT("finish.json")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
     FPlatformMisc::RequestExitWithStatus(false,OK?0:5);
 }
