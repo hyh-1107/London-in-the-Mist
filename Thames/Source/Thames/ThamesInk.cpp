@@ -1,4 +1,6 @@
 #include "ThamesInk.h"
+#include "ThamesHatch100.h"
+#include "ThamesReachAtlas.h"
 #include "Misc/FileHelper.h"
 #include "ThamesData.h"
 
@@ -39,7 +41,23 @@ void AThamesWalker::ReadInk()
         Raw[(J*Width+I)*4+3]=uint8(A*255+.5);
     }
     InkMasks=ThamesArtwork::Texture(Raw,Width,Width,true);
-    Logotype=ThamesArtwork::Load(TEXT("London.bgra"),2048,416);
+    {
+        static constexpr char Copper[]=
+#include "ThamesPrint102.inl"
+        ;
+        TArray<uint8> Deflated,Channel;
+        Channel.SetNumUninitialized(2048*1024);
+        if(FBase64::Decode(FString(ANSI_TO_TCHAR(Copper)),Deflated)&&
+           FCompression::UncompressMemory(NAME_Zlib,Channel.GetData(),Channel.Num(),Deflated.GetData(),Deflated.Num())){
+            Raw.Init(255,Channel.Num()*4);
+            for(int32 I=0;I<Channel.Num();++I)Raw[4*I+3]=Channel[I];
+            RacePaper102=ThamesArtwork::Texture(Raw,2048,1024,true);
+            UI.Velo102=RacePaper102.Get();
+        }
+    }
+    if(ThamesCut100::Typeset(Raw))
+        Logotype=ThamesArtwork::Texture(Raw,ThamesCut100::Width,ThamesCut100::Height,false);
+    else Logotype=ThamesArtwork::Load(TEXT("London.bgra"),2048,416);
     SkyPlates=ThamesArtwork::Load(TEXT("LondonSky.bgra"),2048,3072);
 }
 void AThamesWalker::PrepareAtlas()
@@ -47,7 +65,17 @@ void AThamesWalker::PrepareAtlas()
     ReadInk();
     if(!HighStreet)
     {
-        HighStreet=ThamesArtwork::Load(TEXT("HighStreet.bgra"),5120,3200);
+        if(UI.bReach)
+        {
+            ReachAtlas=MakeShared<FThamesReachAtlas>();
+            HighStreet=ReachAtlas->Open();
+            if(!HighStreet)
+            {
+                UE_LOG(LogTemp,Error,TEXT("THAMES reach atlas does not match the active travel boundary"));
+                ReachAtlas.Reset();
+            }
+        }
+        else HighStreet=ThamesArtwork::Load(TEXT("HighStreet.bgra"),5120,3200);
         UE_LOG(LogTemp,Display,TEXT("THAMES_GUIDE shops=%d chart=%d mark=%d"),Life.Shops.Num(),HighStreet?1:0,Logotype?1:0);
     }
     if(!HighStreet&&!Plan)Plan=ThamesArtwork::Load(TEXT("Plan.bgra"),1920,1728);

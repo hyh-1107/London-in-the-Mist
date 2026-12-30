@@ -43,6 +43,13 @@ namespace Survey
     bool BakeImages();
     bool BakeShaders();
     bool BakeGeometry();
+    bool BakeTravellerRig();
+    bool BakePortrait102();
+    bool BakeTrip102();
+    bool BakeWardrobe96();
+    bool BakeCollection99();
+    bool BakeRacing98();
+    bool BakePacer98();
     bool BakeMap();
     inline FVector Vec(const FList& A,int i=0){return FVector(A[i]->AsNumber(),A[i+1]->AsNumber(),A[i+2]->AsNumber());}
     inline FQuat Rot(const FList& A,int i=3){return FQuat(A[i]->AsNumber(),A[i+1]->AsNumber(),A[i+2]->AsNumber(),A[i+3]->AsNumber()).GetNormalized();}

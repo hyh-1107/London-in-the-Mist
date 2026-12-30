@@ -79,6 +79,9 @@ void FThamesLife::AnimateEntries(double Delta)
     for(FPremise& S:Shops)
     {
         if(!S.bOpen&&S.Amount<=0.)continue;
+        if(FVector::DistSquared(Visitor,S.Threshold.GetLocation())>FMath::Square(8900.)){
+            S.Hold=0.;S.Amount=0.;S.bOpen=false;continue;
+        }
         const bool bNear=bVisitor&&FVector::DistSquared(Visitor,S.Threshold.GetLocation())<FMath::Square(350.);
         if(bNear)S.Hold=4.;
         else if((S.Hold-=Delta)<0.)S.bOpen=false;

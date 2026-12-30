@@ -1,0 +1,40 @@
+﻿雾岸伦敦   /   London in the Mist                       CITY 104
+Windows x64   ·   简体中文   ·   本地单人
+
+第一次来伦敦
+  先把游戏完整解压到自己可写的文件夹，例如 D:\Games。不要在压缩包内启动。
+  若文件名以 .zip.001 开头，请把全部编号分卷放在同一目录，用 7-Zip 打开第一卷解压。
+  双击最外层的「雾岸伦敦.exe」。首次进入先选角色。首次加载可能要多等一会儿。
+  需要 Windows 10/11 x64、支持 DirectX 12 的显卡和新版本驱动。
+  如果提示缺少 Microsoft Visual C++ 运行库，可运行 Support\VC_redist.x64.exe。
+  不需要安装虚幻编辑器。请保留 Game 目录和文件的相对位置。
+
+推荐路线
+  从金禧步行桥往北走，下到河堤路，沿河往滑铁卢桥方向看商铺和小巷。
+  在河岸上面朝伦敦眼，打开手机识景。到街面再骑车，注意避让行人、车辆和灯柱。
+  进入比赛或乘车后，按键会随场景变化，以屏幕提示为准。
+
+W A S D  移动          Shift  奔跑 / 加速       空格  跳跃
+V  切换视角             Esc    暂停和设置          E     互动
+M  城市地图             F      自由飞行 / 下落     B     室外上下自行车
+Q / E  骑行换挡         Tab    骑行或飞行视角、地铁线路
+O  打开或收起手机       7      手机识景            Enter 看实景     I  查看照片出处
+手机相机中 G 切网格，0 到 3 切焦段，R 定时，F7 快门，A 进入相册。
+手机首页的 6、8、9 是三个小游戏。地铁进站后可按 E 下车。
+
+保存与升级
+  请通过最外层入口启动。它使用游戏旁边的 Player 文件夹保存个人进度、设置和照片。
+  这个文件夹会在首次运行时自动建立。迁移前请关闭游戏并备份自己的 Player。
+  下次升级请解压到新文件夹，不要覆盖旧版。转发请直接发送原始压缩包。
+  请勿把玩过的目录连同个人存档和拍摄内容一起发给别人。
+
+画质与版本
+  在 Esc 中按自己的设备选择分辨率和画质。DLSS 与帧生成取决于硬件和驱动支持。
+  快速转身和跨区时可能短暂掉帧。个别服装在近距离可能有穿插。
+  地图是艺术重建，部分地点、建筑和历史照片与现况不同，不能用于现实导航。
+  作品与署名见 Credits\Credits.txt，手机照片见 Game\Thames\Content\Atlas100\Photographs104.html。
+  https://github.com/hyh-1107/London-in-the-Mist
+
+Extract everything to a writable folder, then run 雾岸伦敦.exe next to Game.
+Player data stays in the Player subfolder. Do not share your save folder.
+The game interface is in Simplified Chinese. See Credits for sources and terms.

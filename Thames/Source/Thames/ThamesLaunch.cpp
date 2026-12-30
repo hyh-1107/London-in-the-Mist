@@ -1,5 +1,9 @@
 #include "ThamesLife.h"
 #include "ThamesDistrict.h"
+namespace ThamesPassage103
+{
+#include "ThamesChannel103.inl"
+}
 
 // Synchronise the animated world before the camera and passenger are positioned.
 // No change to the authored pedestrian clocks or the timing of other boats.
@@ -7,25 +11,73 @@ void FThamesLife::StepClock(double Delta,const FVector& Camera)
 {
     if(!Host.IsValid()||!bReady)return;
     Elapsed+=Delta;
-    SelectTraffic(Camera);
+    if(!bArchitectureOnly)SelectTraffic(Camera);
     if(!bFrozen)
     {
-        Drive(Delta,Camera);
+        if(!bArchitectureOnly)Drive(Delta,Camera);
         Seconds+=Delta;
         ExtraTurn=FMath::Fmod(ExtraTurn+Delta*(WheelRate-1.),WheelPeriod);
     }
-    WheelRotation=FQuat(EyeAxis,-UE_DOUBLE_TWO_PI*FMath::Fmod(Seconds+ExtraTurn,WheelPeriod)/WheelPeriod);
-    SampleTracks();
-    if(bAlongside)MoveLaunch(bFrozen?0.:Delta);
+    // One city clock. Outside the landmark band no cabin, launch or dial is
+    // integrated. Re-entry samples the same absolute instant, no catch-up loop.
+    const FVector Centre104=bVisitor?Visitor:Camera;
+    if(bRidingCabin||FVector::DistSquared(EyeCentre,Centre104)<FMath::Square(120000.))
+        WheelRotation=FQuat(EyeAxis,-UE_DOUBLE_TWO_PI*FMath::Fmod(Seconds+ExtraTurn,WheelPeriod)/WheelPeriod);
+    SampleTracks(&Centre104);
+    if(bAlongside&&(bSailing||FVector::DistSquared(LaunchOrigin.GetLocation(),Centre104)<=FMath::Square(54200.)))
+        MoveLaunch(bFrozen?0.:Delta);
 }
-void FThamesLife::BeginCrossing()
+void FThamesLife::BeginCrossing(bool bRiverLoop)
 {
     if(!bAlongside||bSailing)return;
+    if(bRiverLoop && !Channel.IsEmpty())
+    {
+        using namespace ThamesPassage103;
+        // Only switch to the new chart when it shares this exact jetty and heading.
+        const FWaterKey Home=Channel[0];
+        const FVector Start(Course103[0].North,Course103[0].East,0.);
+        if(FVector::DistSquared2D(Start,Home.Pos)<1. && Home.Head.Dot(FVector(Course103[0].Nose,Course103[0].Beam,0.))>.99999)
+        {
+            bSevenSpans103=true;
+            ShortLength103=CourseLength;
+            CourseLength=PassageLength103;
+            Swap(Berth103,Channel);
+            constexpr int32 Segments=UE_ARRAY_COUNT(Course103)-1;
+            constexpr int32 Subdivide=14;
+            Channel.Reset(Segments*Subdivide+1);
+            const double Stride=CourseLength/Segments;
+            for(int32 I=0;I<Segments;++I)
+            {
+                const FKeel103& P=Course103[I];
+                const FKeel103& Q=Course103[I+1];
+                const FVector U(P.North,P.East,0.),V(Q.North,Q.East,0.);
+                const FVector T(P.Nose,P.Beam,0.),S(Q.Nose,Q.Beam,0.);
+                for(int32 J=0;J<Subdivide;++J)
+                {
+                    const double A=double(J)/Subdivide;
+                    const double B=A*A;
+                    const FVector Pos=U+(V-U)*(B*(3.-2.*A))+(T*(A*(1.-A)*(1.-A))+S*(B*(A-1.)))*Stride;
+                    const FVector Dir=(V-U)*(6.*A*(1.-A)/Stride)+T*(1.-4.*A+3.*B)+S*(3.*B-2.*A);
+                    Channel.Add(FWaterKey{Pos,Dir.GetSafeNormal()});
+                }
+            }
+            Channel[0]=Home;
+            Channel.Add(Home);
+            UE_LOG(LogTemp,Display,TEXT("THAMES_PASSAGE103 seven bridges %.2f m"),CourseLength*.01);
+        }
+    }
     UnderWay=CruiseSpeed=Reel=Gangway=0.;
     SeaRate=1.;bSailing=true;bArrived=false;
 }
 void FThamesLife::FinishCrossing()
 {
+    if(bSevenSpans103)
+    {
+        Swap(Channel,Berth103);
+        Berth103.Empty();
+        CourseLength=ShortLength103;
+        bSevenSpans103=false;
+    }
     bSailing=false;bArrived=true;
     Launch=LaunchOrigin;
     UnderWay=0.;Reel=0.;Gangway=0.;SeaRate=1.;CruiseSpeed=0.;
@@ -48,7 +100,7 @@ void FThamesLife::MoveLaunch(double Delta)
         else
         {
             const double Remaining=CourseLength-UnderWay;
-            const double Top=396.,Accel=42.;
+            const double Top=bSevenSpans103?506.:396.,Accel=42.;
             const int32 I=FMath::Clamp(FMath::FloorToInt(UnderWay/CourseLength*(Channel.Num()-1)),0,Channel.Num()-1);
             const int32 A=FMath::Max(0,I-23),B=FMath::Min(I+23,Channel.Num()-1);
             const double Curvature=(Channel[B].Head-Channel[A].Head).Length()/FMath::Max(1.,(B-A)*CourseLength/(Channel.Num()-1));
@@ -70,7 +122,7 @@ void FThamesLife::MoveLaunch(double Delta)
         T.SetLocation(Launch.GetLocation()+Heading.RotateVector(T.GetLocation()-LaunchOrigin.GetLocation()));
         T.SetRotation((Heading*T.GetRotation()).GetNormalized());
     }
-    const FTransform& Ship=Tracks[44];
+    const FTransform& Ship=Tracks[LaunchBody102];
     Deck=FTransform((Ship.GetRotation()*FQuat(FVector::UpVector,UE_DOUBLE_HALF_PI)).GetNormalized(),Ship.GetLocation());
 }
 

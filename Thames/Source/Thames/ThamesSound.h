@@ -4,6 +4,7 @@
 #include "ThamesSound.generated.h"
 
 struct FThamesLife;
+struct FThamesMetro;
 class FThamesGenerator;
 
 UCLASS(ClassGroup=Audio, meta=(BlueprintSpawnableComponent))
@@ -13,7 +14,7 @@ class THAMES_API UThamesSound : public USynthComponent
 public:
     UThamesSound(const FObjectInitializer& Init);
     bool Open(const FThamesLife& Life, bool bOffline);
-    void Listen(const FThamesLife& Life, const FVector& P, const FRotator& R, int Weather, float Pace, int Mode, bool bTransition, float Delta);
+    void Listen(const FThamesLife& Life, const FVector& P, const FRotator& R, int Weather, float Pace, int Mode, bool bTransition, float Delta, const FThamesMetro* Trip=nullptr, bool Airborne=false, float Rush=0.f, float Pulse=0.f);
     void Record(const FString& Folder, int Frame, double FPS);
     void Release();
     virtual ISoundGeneratorPtr CreateSoundGenerator(const FSoundGeneratorInitParams& InParams) override;
@@ -21,8 +22,7 @@ private:
     TSharedPtr<FThamesGenerator, ESPMode::ThreadSafe> Generator;
     TUniquePtr<FArchive> Recording;
     TArray<float> Wave;
-    TArray<FIntPoint> Sources;
-    TArray<FVector> Cafes;
+    TSharedPtr<struct FAcoustic100> Street;
     float Travel=0,NextBird=2.1f;
     int Step=0,Bird=0;
 };

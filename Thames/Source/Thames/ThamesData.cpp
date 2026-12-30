@@ -1,5 +1,9 @@
 #include "ThamesData.h"
 #include "Misc/FileHelper.h"
+#if WITH_EDITOR
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#endif
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonReader.h"
 
@@ -31,6 +35,23 @@ double FThamesPath::Nearest(const FVector& Position,double* OutDistance) const
 }
 FString FThamesSurvey::Asset(const FString& Name)
 {
+#if WITH_EDITOR
+    // Isolated game-in-editor review can exercise the exact new door and light data
+    // without changing the map, operator's profile or production Survey files.
+    if((Name==TEXT("Lights.json") || Name==TEXT("Population.json")) &&
+       FParse::Param(FCommandLine::Get(),TEXT("game")) && FParse::Param(FCommandLine::Get(),TEXT("SurveyTest")) &&
+       FParse::Param(FCommandLine::Get(),TEXT("THNorth101")))
+    {
+        const TCHAR* Path103=FParse::Param(FCommandLine::Get(),TEXT("THOrange103"))?TEXT("../build/Review103/Survey"):TEXT("../build/Review101/Survey");
+        return FPaths::Combine(FPaths::ProjectDir(),Path103,Name);
+    }
+    if((Name==TEXT("Lights.json") || Name==TEXT("Population.json")) &&
+       FParse::Param(FCommandLine::Get(),TEXT("game")) && FParse::Param(FCommandLine::Get(),TEXT("SurveyTest")) &&
+       FParse::Param(FCommandLine::Get(),TEXT("THLayers98")))
+    {
+        return FPaths::Combine(FPaths::ProjectDir(),TEXT("../build/Review98/Survey"),Name);
+    }
+#endif
     return FPaths::Combine(FPaths::ProjectContentDir(),TEXT("Survey"),Name);
 }
 FThamesSurvey::FEntry FThamesSurvey::Read(const FString& Name)

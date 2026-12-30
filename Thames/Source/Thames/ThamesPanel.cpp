@@ -4,7 +4,9 @@
 
 void AThamesWalker::HelpScreen(APlayerController* PC,bool bShow)
 {
+    if(bShow!=bHelp)UI.Fade100(bShow);
     bHelp=bShow;HoverAction=-1;IntroTime=0;
+    if(bShow){UI.bPage100=false;UI.PauseChoice100=ThamesUI::Resume;UI.Slide100=0;UI.Banner100=UI.Time;UI.Travel100=0.;}
     UI.bKeys=false;UI.bConfirm=false;UI.Begin();
     if(bShow){Speed=FVector::ZeroVector;LensDial=-1;Dial.Reset();}
     PointerMode(PC,bShow||UI.bTitle);

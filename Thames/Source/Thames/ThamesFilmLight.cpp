@@ -31,7 +31,15 @@ void FThamesLife::FirstLight(const FVector& Camera)
     const bool Blue=SkyNumber==4 || SkyNumber==5;
     const float Factor=Settings->Quality?(Blue?0.f:.27f):(Blue?.16f:1.f);
     const float W=ThamesFilmArea::Read(Camera)*Factor*FMath::Clamp(ThamesFilmArea::Weight.GetValueOnGameThread(),0.f,1.f);
-    const float G=ThamesGreenArea::Read(Camera)*FMath::Clamp(ThamesGreenArea::Mix.GetValueOnGameThread(),0.f,1.f);
+    // City 94. Continuous metered falloff around the tall residential canyon and
+    // the covered station. Use this same value for both the cached and the live grade.
+    // No extra capture, local light or per-object work. Fade fully when flying above it.
+    static const bool bLegacy=FParse::Param(FCommandLine::Get(),TEXT("TH90Light"));
+    const double Span=FMath::Max(FMath::Abs(Camera.X+220200.)/44200.,FMath::Abs(Camera.Y+18300.)/33000.);
+    const float South=bLegacy?0.f:float((1.-FMath::SmoothStep(.59,1.,Span))*
+        (1.-FMath::SmoothStep(1850.,5560.,Camera.Z))*FMath::SmoothStep(110.,417.,Camera.Z));
+    const float Local=South*(Blue?.61f:SkyNumber==3?.49f:.79f);
+    const float G=FMath::Max(Local,ThamesGreenArea::Read(Camera))*FMath::Clamp(ThamesGreenArea::Mix.GetValueOnGameThread(),0.f,1.f);
     if ((W==LastLightArea || (W>0.f && FMath::Abs(W-LastLightArea)<.005f)) &&
         (G==LastWaterfront || (G>0.f && FMath::Abs(G-LastWaterfront)<.003f))) return;
     LastWaterfront=G;

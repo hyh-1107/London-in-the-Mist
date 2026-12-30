@@ -1,5 +1,7 @@
 #include "ForgeIO.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/CommandLine.h"
+#include "HAL/UnrealMemory.h"
 #include "ThamesDistrict.h"
 #include "ThamesBlockBuilder.h"
 #include "WorldPartition/WorldPartition.h"
@@ -77,11 +79,13 @@ static bool SetupWorld(UWorld* W,UHLODLayer*& Normal,UHLODLayer*& Landmark)
         G.GridName=Name;G.CellSize=Size*100;G.LoadingRange=Radius*100;G.Priority=Priority;G.DebugColor=Tint;
         G.bBlockOnSlowStreaming=false;
     };
-    Grid(TEXT("Urban"),128,273,60,FLinearColor(.95,.54,.23));
+    // Keep the facade and its backing block on the same hand-off. A skyline
+    // and landmark layer remains beyond the interactive grid, across the river.
+    Grid(TEXT("Urban"),128,212,60,FLinearColor(.95,.54,.23));
     Grid(TEXT("Nearby"),64,119,77,FLinearColor(.058,.58,.61));
     Grid(TEXT("Pedestrian"),128,181,100,FLinearColor(.17,.68,.29));
     Grid(TEXT("Landscape"),256,925,16,FLinearColor(.31,.39,.58));
-    Grid(TEXT("Avenue"),128,232,40,FLinearColor(.51,.72,.24));
+    Grid(TEXT("Avenue"),128,184,40,FLinearColor(.51,.72,.24));
     Normal=ProxyLayer(false);Landmark=ProxyLayer(true);
     return Normal&&Landmark;
 }
@@ -172,6 +176,27 @@ static bool Lighting(UWorld* W,const FString& Set)
     return true;
 }
 
+// Conservative longest dimension (cm) under the largest scale in this group.
+// Do not distance-cull structural shells, glass attached to a facade, navigation
+// or landmarks. Cull a tiny repeated object independently of the size of the tile.
+static int32 DetailRange(const UStaticMesh* Asset,const FList& Instances,bool Street)
+{
+    double Scale=0.;
+    for(const auto& Placement:Instances)
+    {
+        const auto& V=Placement->AsArray();
+        for(int i=7;i<10;++i)Scale=FMath::Max(Scale,FMath::Abs(V[i]->AsNumber()));
+    }
+    const double Size=Asset->GetBoundingBox().GetSize().GetMax()*Scale;
+    if(Size<18.)return 3400;
+    if(Size<40.)return 5000;
+    if(Size<95.)return 7200;
+    if(Size<180.)return 9600;
+    if(!Street)return 12200;
+    if(Size<320.)return 12800;
+    if(Size<700.)return 16500;
+    return 21500;
+}
 struct FPartition
 {
     UWorld* W=nullptr;
@@ -179,6 +204,7 @@ struct FPartition
     UHLODLayer* Landmark=nullptr;
     int nComps=0,nActors=0,nAnchors=0,nHLOD=0,nWalk=0,nExternal=0;
     TMap<FString,UStaticMesh*> Assets;
+    TSet<FString> StationaryWind;
     UStaticMesh* Lookup(const FString& Name)
     {
         UStaticMesh*& Mesh=Assets.FindOrAdd(Name);
@@ -201,6 +227,8 @@ struct FPartition
         const bool bCrowd=Tier==TEXT("Crowd");
         const bool bDetail=Tier==TEXT("Detail");
         const bool bFoliage=Tier==TEXT("Foliage");
+        // Painted markings receive light but have no volume, obstruction or independent cast shadow.
+        const bool bRoadPaint=Name.StartsWith(TEXT("Fin_RoadInk81_"));
         const bool bBuilder=Record->GetBoolField(TEXT("builder"));
         const bool bLandmark=Tier==TEXT("Monument");
         A->Layer=Tier;A->SurveyId=FName(Name);A->Cell=FIntPoint(int(Cell[0]->AsNumber()),int(Cell[1]->AsNumber()));
@@ -237,6 +265,8 @@ struct FPartition
                 UE_LOG(LogThamesForge,Error,TEXT("Missing %s in %s"),*Id,*Name);return false;
             }
             bool bISM=Instances.Num()>1;
+            bool bDewOnly=false;
+            Info->TryGetBoolField(TEXT("dewOnly"),bDewOnly);
             const FName Label(FString::Printf(TEXT("%s%03d_%s"),bISM?TEXT("Instances"):TEXT("Surface"),ComponentNo++,*Id.Left(8)));
             UStaticMeshComponent* C=bISM?static_cast<UStaticMeshComponent*>(NewObject<UInstancedStaticMeshComponent>(A,Label,RF_Transactional)):NewObject<UStaticMeshComponent>(A,Label,RF_Transactional);
             C->SetMobility(EComponentMobility::Static);
@@ -247,7 +277,7 @@ struct FPartition
             C->SetCollisionEnabled(bWalk?ECollisionEnabled::QueryOnly:ECollisionEnabled::NoCollision);
             C->bEnableAutoLODGeneration=!Proxy.IsEmpty();
             if(!Proxy.IsEmpty())C->ComponentTags.Add(FName(FString(TEXT("THLOD_"))+Proxy));
-            C->SetCastShadow(!bWalk&&!bBackdrop&&!bVista&&!bRain&&!bWater&&!Id.StartsWith(TEXT("P_")));
+            C->SetCastShadow(!bRoadPaint&&!bDewOnly&&!bWalk&&!bBackdrop&&!bVista&&!bRain&&!bWater&&!Id.StartsWith(TEXT("P_")));
             C->SetAffectDistanceFieldLighting(Asset->bGenerateMeshDistanceField&&!bWalk);
             if(bWalk)
             {
@@ -256,10 +286,25 @@ struct FPartition
                 C->SetCanEverAffectNavigation(false);
             }
             if(bFoliage)C->SetWorldPositionOffsetDisableDistance(10700);
+            if(StationaryWind.Contains(Id))
+            {
+                C->SetEvaluateWorldPositionOffset(false);
+                C->ComponentTags.Add(TEXT("THStill"));
+            }
             if(bVista)C->SetEvaluateWorldPositionOffset(false);
             C->SetupAttachment(A->GetRootComponent());
             A->AddInstanceComponent(C);
-            int32 Cull=bCrowd?11000:bDetail?12200:bRain?4600:Tier==TEXT("Street")?21500:0;
+            const bool bFitting=Tier==TEXT("Street");
+            int32 Cull=bCrowd?11000:bRain?4600:0;
+            if(bRoadPaint)Cull=bVista?0:21500;
+            else if(bDetail||bFitting)Cull=DetailRange(Asset,Instances,bFitting);
+            // Reversible small-prop range. Keep buildings, landmarks, streaming
+            // and collision separate. Only four size classes need a runtime tag.
+            if((bDetail||bFitting)&&Cull<=9600&&!bDewOnly&&!bWalk)
+                C->ComponentTags.Add(FName(*FString::Printf(TEXT("THProp%d"),Cull)));
+            // Individual drops are sub-pixel in the distance. Only the opt-in
+            // clear layer fades out. Never cull the branches or leaf silhouette.
+            if(bDewOnly)Cull=5100;
             if(bISM)
             {
                 auto* ISM=CastChecked<UInstancedStaticMeshComponent>(C);
@@ -337,7 +382,12 @@ bool BakeMap()
     UPackage* Package=CreatePackage(*Path);
     Package->FullyLoad();
     UWorld::InitializationValues Init;
-    Init.SetTransactional(true).CreatePhysicsScene(true).CreateFXSystem(false).AllowAudioPlayback(false)
+    // Authoring only. The physics scene of a temporary serialization world is not
+    // serialized. Leave the saved component body setups, QueryOnly and profiles intact.
+    const bool bLeanMap=IsRunningCommandlet() && FParse::Param(FCommandLine::Get(),TEXT("nullrhi"))
+        && FParse::Param(FCommandLine::Get(),TEXT("THCompactMap"));
+    if(bLeanMap)UE_LOG(LogThamesForge,Display,TEXT("Offline package writer: trim caches and skip temporary scene physics."));
+    Init.SetTransactional(true).CreatePhysicsScene(!bLeanMap).CreateFXSystem(false).AllowAudioPlayback(false)
         .ShouldSimulatePhysics(false).CreateNavigation(false).CreateAISystem(false).CreateWorldPartition(false);
     UWorld* World=UWorld::CreateWorld(EWorldType::Editor,false,FName(Name),Package,true,ERHIFeatureLevel::Num,&Init);
     if(!World)return false;
@@ -345,6 +395,12 @@ bool BakeMap()
     World->SetFlags(RF_Public|RF_Standalone);
     FPartition Partition;
     Partition.W=World;
+    if(IFileManager::Get().FileExists(*File(Folder+TEXT("wind.json"))))
+    {
+        const FDoc Wind=Read(Folder+TEXT("wind.json"));if(!Wind)return false;
+        for(const auto& Key:Wind->GetArrayField(TEXT("still")))Partition.StationaryWind.Add(Key->AsString());
+        UE_LOG(LogThamesForge,Display,TEXT("Wind inspection | stationary meshes %d"),Partition.StationaryWind.Num());
+    }
     if(!SetupWorld(World,Partition.Normal,Partition.Landmark)){UE_LOG(LogThamesForge,Error,TEXT("Partition setup failed"));return false;}
     UE_LOG(LogThamesForge,Display,TEXT("Partition active %d external %d"),World->GetWorldPartition()->IsStreamingEnabled(),World->PersistentLevel->IsUsingExternalActors());
     if(!Lighting(World,Set))return false;
@@ -360,6 +416,8 @@ bool BakeMap()
             if(++idx%75==0)
             {
                 FAssetCompilingManager::Get().FinishAllCompilation();
+                // Stop at a compilation barrier. Trim only released storage on the main thread.
+                if(bLeanMap && (idx%600==0 || idx==75))FMemory::Trim(true);
                 const auto Stats=FPlatformMemory::GetStats();
                 UE_LOG(LogThamesForge,Display,TEXT("Map %d loaded %d models, %d external, %d anchors, %.1f GiB, %.1f GiB available"),idx,Partition.Assets.Num(),Partition.nExternal,Partition.nAnchors,Stats.UsedPhysical/1073741824.,Stats.AvailableVirtual/1073741824.);
             }
@@ -368,6 +426,7 @@ bool BakeMap()
     if(Expected>0 && idx!=FMath::Min(Limit,Expected))return false;
     if(!Partition.PreviewEye(Set))return false;
     FAssetCompilingManager::Get().FinishAllCompilation();
+    if(bLeanMap)FMemory::Trim(true);
     if(Partition.nExternal==0){UE_LOG(LogThamesForge,Error,TEXT("Missing external actors"));return false;}
     World->MarkPackageDirty();
     World->GetWorldSettings()->MarkPackageDirty();
@@ -390,6 +449,7 @@ bool BakeMap()
             UE_LOG(LogThamesForge,Error,TEXT("Save actor failed %s"),*Dest);return false;
         }
         Saved++;
+        if(bLeanMap && Saved%1500==0)FMemory::Trim(true);
     }
     UE_LOG(LogThamesForge,Display,TEXT("WORLD %s, saved %d actors. %d districts | %d components | %d instances | %d HLOD | %d walk"),*Name,Saved,Partition.nActors,Partition.nComps,Partition.nAnchors,Partition.nHLOD,Partition.nWalk);
     return Saved>=Partition.nExternal;

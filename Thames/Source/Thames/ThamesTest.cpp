@@ -1,4 +1,9 @@
 #include "ThamesWalker.h"
+#include "ThamesEvents96.h"
+#include "ThamesStreamPilot.h"
+#include "ThamesMeadow.h"
+#include "DLSSLibrary.h"
+#include "Engine/Texture2D.h"
 #include "ThamesSound.h"
 #include "ThamesAtlas.h"
 #include "InputKeyEventArgs.h"
@@ -16,6 +21,26 @@
 #include "Misc/FileHelper.h"
 #include "UnrealClient.h"
 #include "Misc/Paths.h"
+
+namespace ThamesEvents96
+{
+    bool Active()
+    {
+        static const bool On=FParse::Param(FCommandLine::Get(),TEXT("SurveyTest")) &&
+            FParse::Param(FCommandLine::Get(),TEXT("THEvents96"));
+        return On && IsInGameThread();
+    }
+    static FString Buffer;
+    static bool Overflow=false;
+    void Append(FString&& Line)
+    {
+        // Detailed pose/audio captures can cover several hundred activity records.
+        // Only available in an explicit SurveyTest, flush after timing; keep the cap.
+        static const int Limit=((FParse::Param(FCommandLine::Get(),TEXT("THTown104"))||FParse::Param(FCommandLine::Get(),TEXT("THRange104")))?4096:512)*1024;
+        if(Buffer.Len()+Line.Len()+1>Limit){Overflow=true;return;}
+        Buffer+=Line;Buffer+=TEXT("\n");
+    }
+}
 
 void AThamesWalker::BootTest()
 {
@@ -154,7 +179,7 @@ void AThamesWalker::BootTest()
         FParse::Value(Arg,TEXT("THYaw="),Look.Yaw);
     }
     if(!bMovie&&!bShot&&RunSeconds<=0&&MaxTravel<=0)RunSeconds=20;
-    UE_LOG(LogTemp,Display,TEXT("THAMES_TRIAL shots=%d run=%.2f warm=%.1f movie=%d route=%d free=%d"),Frames.Num(),RunSeconds,WarmSeconds,MovieLength,TestRoute,bAutoWalk);
+    THAMES_EVENT96(Display,TEXT("THAMES_TRIAL shots=%d run=%.2f warm=%.1f movie=%d route=%d free=%d"),Frames.Num(),RunSeconds,WarmSeconds,MovieLength,TestRoute,bAutoWalk);
 }
 void AThamesWalker::PrepareShot()
 {
@@ -233,7 +258,7 @@ void AThamesWalker::TestFrame(float Delta)
             if(ShotHold<CaptureSettle||WaitFrames<29)return;
             if(Meter.Wanting>2&&ShotHold<CaptureSettle+2.)return;
             UE_LOG(LogTemp,Display,TEXT("THAMES_WORLD_CLOCK s=%.4f pedestrians=%d support=%d"),Life.Seconds,Life.OnPavement,Life.NearbyLanes.Num());
-            UE_LOG(LogTemp,Display,TEXT("THAMES_CAPTURE %s p=%s a=%s fov=%.4f shift=%.5f live=%d fixtures=%d GPU=%.2fms"),
+            THAMES_EVENT96(Display,TEXT("THAMES_CAPTURE %s p=%s a=%s fov=%.4f shift=%.5f live=%d fixtures=%d GPU=%.2fms"),
                 *ShotFile,*CameraPosition.ToString(),*Look.ToString(),Fov,LensShift.Y,Life.NumLive,Life.ActiveLights.Num(),Meter.GPU);
             FScreenshotRequest::RequestScreenshot(ShotFile,bTestStats&&FParse::Param(FCommandLine::Get(),TEXT("THSlate")),false);
             bCaptureSent=true;
@@ -245,7 +270,23 @@ void AThamesWalker::TestFrame(float Delta)
                 if(++PhotoFrame>72){UE_LOG(LogTemp,Error,TEXT("Capture missing %s"),*ShotFile);FinishTest(false);}
                 return;
             }
-            if(++ShotIndex<Frames.Num())PrepareShot();else FinishTest(true);
+            // A stationary sequence must preserve UE and DLSS history. Do not cut the
+            // camera, reset the sky or restart streaming between samples of one lens.
+            const FIntPoint Previous(Frames[ShotIndex].X,Frames[ShotIndex].Y);
+            if(++ShotIndex>=Frames.Num()){FinishTest(true);return;}
+            if(!bPlaceTest && FParse::Param(FCommandLine::Get(),TEXT("THHoldLens")))
+            {
+                const auto K=Frames[ShotIndex];
+                const auto& A=Survey.Lenses[Previous.Y-1];
+                const auto& B=Survey.Lenses[K.Y-1];
+                if(K.X==Previous.X && A.Centre.Equals(B.Centre,.001) && A.Q.Equals(B.Q,.000001) && FMath::IsNearlyEqual(A.Fov,B.Fov))
+                {
+                    ShotFile=RecordPath/FString::Printf(TEXT("W%d_C%03d.png"),K.X,B.Number);
+                    WaitFrames=26;PhotoFrame=0;bCaptureSent=false;
+                    return;
+                }
+            }
+            PrepareShot();
         }
         return;
     }
@@ -254,11 +295,32 @@ void AThamesWalker::TestFrame(float Delta)
         if(!ShotHold)ShotHold=Now;
         if(Now-ShotHold<WarmSeconds||++WaitFrames<6)return;
         TestStart=Now;Meter.Phase=1;Travelled=0;
-        if(bMovie)Life.Seconds=0;
+        if(StreamPilot)StreamPilot->Verify(Options.bUsingDLSS&&UDLSSLibrary::IsDLSSEnabled(),
+            Ambience&&Ambience->IsPlaying()&&Options.Audio!=2,!bNoHud&&bLegends,UI.bMini&&HighStreet!=nullptr);
+        if(bMovie){
+            double ClockOrigin=0.;
+            FParse::Value(FCommandLine::Get(),TEXT("THTime="),ClockOrigin);
+            Life.Seconds=FMath::Clamp(ClockOrigin,0.,86400.);
+        }
         SetRouteStatus(TEXT("START"));TRACE_BOOKMARK(TEXT("Thames measured interval begins"));
     }
     TestAge=bMovie?MovieIndex/MovieFps:Now-TestStart;
-    if(bRehearsal){Rehearse(Delta);return;}
+    if(bRehearsal)
+    {
+        Rehearse(Delta);
+        // Fixed input clock, real game frame and matching spatial mixer block.
+        // No second audio-thread consumer: BootTest opens UThamesSound offline for this option.
+        if(bMovie&&!bDone&&!bWaiting&&!FScreenshotRequest::IsScreenshotRequested())
+        {
+            if(MovieIndex>=MovieLength){FinishTest(!bInAir&&!bFlying&&GroundMiss==0);return;}
+            const FString File=RecordPath/FString::Printf(TEXT("view_%05d.png"),MovieIndex);
+            if(Ambience)Ambience->Record(RecordPath,MovieIndex,MovieFps);
+            static const bool WaveOnly100=FParse::Param(FCommandLine::Get(),TEXT("THCueWave100"));
+            ++MovieIndex;
+            if(!WaveOnly100)FScreenshotRequest::RequestScreenshot(File,false,false);
+        }
+        return;
+    }
     if(bKeyTest)ExerciseControls(Delta);
     if(bPanelTest){InspectPanel();if(bDone)return;}
     if(FootTargets.Num())
@@ -327,6 +389,7 @@ void AThamesWalker::FinishTest(bool OK)
     {
         const bool Matches=Options.bTestProfile && Options.Quality==1 && Options.Upscale==1 &&
             Options.Audio==1 && Options.Weather==4 && Options.bThird && Options.Cap==60 &&
+            Options.WalkStyle==2 && Options.Lumen==0 &&
             FMath::IsNearlyEqual(Options.Sensitivity,.107f*FMath::Pow(2.f,-.25f),.0001f);
         UE_LOG(LogTemp,Display,TEXT("THAMES_PERSISTENCE pass=%d writing=%d quality=%d upscaler=%d audio=%d weather=%d third=%d cap=%d mouse=%.5f"),
             Matches,bPanelTest,Options.Quality,Options.Upscale,Options.Audio,Options.Weather,Options.bThird,Options.Cap,Options.Sensitivity);
@@ -337,10 +400,26 @@ void AThamesWalker::FinishTest(bool OK)
         OK=OK&&bPanelPassed;
         UE_LOG(LogTemp,Display,TEXT("THAMES_PANEL pass=%d actions=%d"),OK,MenuStage);
     }
+    if(ThamesEvents96::Active())
+    {
+        if(FParse::Param(FCommandLine::Get(),TEXT("THProfileQA96"))&&!Options.bTestProfile)OK=false;
+        ThamesEvents96::Append(FString::Printf(TEXT("THAMES_WORLD96 map=%s"),*GetWorld()->GetMapName()));
+        if(ThamesEvents96::Overflow){
+            // Failure is still a failure. Preserve the first contact that led
+            // to it, instead of throwing away the entire isolated QA record.
+            OK=false;
+            ThamesEvents96::Buffer+=TEXT("THAMES_EVENTS_OVERFLOW incomplete=1\n");
+        }
+        if(RecordPath.IsEmpty()||!FFileHelper::SaveStringToFile(
+            ThamesEvents96::Buffer,*(RecordPath/TEXT("events96.log")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))OK=false;
+    }
     bDone=true;SetRouteStatus(OK?TEXT("COMPLETE"):TEXT("INCOMPLETE"));
     TRACE_BOOKMARK(TEXT("Thames measured interval ends"));
     Meter.Phase=2;
+    if(StreamPilot)StreamPilot->Close(RecordPath);
     Meter.Close();
+    if(!RecordPath.IsEmpty()&&FParse::Param(FCommandLine::Get(),TEXT("THGraphicsAudit")))
+        UThamesMeadow::RecordGraphics(GetWorld(),RecordPath);
     if(FParse::Param(FCommandLine::Get(),TEXT("THCloseTrace")))
         if(auto* PC=Cast<APlayerController>(Controller))PC->ConsoleCommand(TEXT("Trace.Stop"));
     FString Json=FString::Printf(TEXT("{\"ok\":%s,\"frames\":%lld,\"elapsed\":%.4f,\"segment\":%.4f,\"shots\":%d,\"walk_m\":%.3f,\"ground_checks\":%d,\"missing_floor\":%d,\"blocked\":%d,\"route\":%d,\"free\":%d,\"flight\":%d,\"movie_frames\":%d}"),
@@ -375,7 +454,7 @@ void AThamesWalker::ExerciseControls(float Delta)
     if(TestAge>4.1&&!bTurned)
     {
         const double Turn=FMath::Abs(FRotator::NormalizeAxis(Look.Yaw-KeyStartYaw));
-        if(Turn>9){bTurned=true;UE_LOG(LogTemp,Display,TEXT("THAMES_MOUSE turn=%.3f"),Turn);}
+        if(Turn>9){bTurned=true;THAMES_EVENT96(Display,TEXT("THAMES_MOUSE turn=%.3f"),Turn);}
     }
     if(TestAge>1&&!bTour)bEscapedTour=true;
     if(TestAge>2.7&&Options.bThird)bHadThird=true;
@@ -401,6 +480,8 @@ void AThamesWalker::InspectPanel()
         EKeys::F8,
         EKeys::F8,
         EKeys::F8,
+        EKeys::F8,
+        EKeys::F8,EKeys::F8,EKeys::F8,EKeys::L,EKeys::L,EKeys::L,EKeys::L,
         EKeys::F9,
         EKeys::F9,
         EKeys::F10,
@@ -438,7 +519,8 @@ void AThamesWalker::InspectPanel()
         EKeys::Tab,
         EKeys::Tab,
         EKeys::Home,
-        EKeys::F2,EKeys::F3,EKeys::Four,EKeys::F10,EKeys::Tab,EKeys::F8,EKeys::Hyphen
+        EKeys::F2,EKeys::F3,EKeys::Four,EKeys::F10,EKeys::Tab,EKeys::F8,EKeys::Hyphen,
+        EKeys::U,EKeys::F2,EKeys::U,EKeys::U,EKeys::U,EKeys::U,EKeys::L,EKeys::L,EKeys::L,EKeys::F2
     };
     if(!bMenuHold)
     {
@@ -468,55 +550,79 @@ void AThamesWalker::InspectPanel()
         case 6: Pass=Options.Upscale==0;break;
         case 7: Pass=Options.Quality==0;break;
         case 8: Pass=Options.Cap==60;break;
-        case 9: Pass=Options.Cap==90;break;
-        case 10: Pass=Options.Cap==120;break;
-        case 11: Pass=Options.Cap==0;break;
-        case 12: Pass=Life.bFrozen;break;
-        case 13: Pass=!Life.bFrozen;break;
-        case 14: Pass=Options.Audio==1;break;
-        case 15: Pass=Options.Audio==2;break;
-        case 16: Pass=Options.Audio==0;break;
-        case 17: Pass=Options.Weather==2;break;
-        case 18: Pass=Options.Weather==3;break;
-        case 19: Pass=Options.Weather==4;break;
-        case 20: Pass=Options.Weather==5;break;
-        case 21: Pass=Options.Weather==6;break;
-        case 22: Pass=Options.Weather==1;break;
-        case 23: Pass=Options.Sensitivity>.109f;break;
-        case 24: Pass=FMath::IsNearlyEqual(Options.Sensitivity,.107f,.001f);break;
-        case 25: Pass=!bStats;break;
-        case 26: Pass=!bHelp && !bPendingShot && IFileManager::Get().FileSize(*LastPhoto)>1152;break;
-        case 27: Pass=LensDial==0;break;
-        case 28: Pass=Dial==TEXT("1");break;
-        case 29: Pass=Dial==TEXT("11");break;
-        case 30: Pass=bTour && Route==10;break;
-        case 31: Pass=bStop;break;
-        case 32: Pass=!bStop;break;
-        case 33: Pass=!bTour;break;
-        case 34: Pass=bFlying;break;
-        case 35: Pass=!bFlying;break;
-        case 36: Pass=LensDial==1;break;
-        case 37: Pass=Dial==TEXT("2");break;
-        case 38: Pass=Dial==TEXT("21");break;
-        case 39: Pass=Dial==TEXT("212");break;
-        case 40: Pass=bCamera && bFlying && Lens==211;break;
-        case 41: Pass=bAtlas && (Plan!=nullptr||HighStreet!=nullptr);break;
-        case 42: Pass=bAtlas;break;
-        case 43: Pass=!bAtlas && !bFlying && !bTour && FVector::DistSquared2D(Feet,StandingPlace(Spot))<225.;break;
-        case 44: Pass=bHelp;break;
-        case 45: Pass=!bHelp && !bAtlas;break;
-        case 46: Pass=Options.bThird;break;
-        case 47: Pass=!Options.bThird;break;
-        case 48: Pass=!bFlying && !bTour && Lens==0;break;
-        case 49: Pass=Options.Quality==1;break;
-        case 50: Pass=Options.Upscale==1;break;
-        case 51: Pass=Options.Weather==4;break;
-        case 52: Pass=Options.Audio==1;break;
-        case 53: Pass=Options.bThird;break;
-        case 54: Pass=Options.Cap==60;break;
-        case 55: Pass=Options.Sensitivity<.103f;break;
+        case 9: Pass=Options.Cap==72;break;
+        case 10: Pass=Options.Cap==90;break;
+        case 11: Pass=Options.Cap==100;break;
+        case 12: Pass=Options.Cap==120;break;
+        case 13: Pass=Options.Cap==144;break;
+        case 14: Pass=Options.Cap==-1 && Options.DisplayCap()>0;break;
+        case 15: Pass=Options.Cap==0;break;
+        case 16: Pass=Options.Lumen==1;break;
+        case 17: Pass=Options.Lumen==2;break;
+        case 18: Pass=Options.Lumen==0;break;
+        case 19: Pass=Options.Lumen==-1;break;
+        case 20: Pass=Life.bFrozen;break;
+        case 21: Pass=!Life.bFrozen;break;
+        case 22: Pass=Options.Audio==1;break;
+        case 23: Pass=Options.Audio==2;break;
+        case 24: Pass=Options.Audio==0;break;
+        case 25: Pass=Options.Weather==2;break;
+        case 26: Pass=Options.Weather==3;break;
+        case 27: Pass=Options.Weather==4;break;
+        case 28: Pass=Options.Weather==5;break;
+        case 29: Pass=Options.Weather==6;break;
+        case 30: Pass=Options.Weather==1;break;
+        case 31: Pass=Options.Sensitivity>.109f;break;
+        case 32: Pass=FMath::IsNearlyEqual(Options.Sensitivity,.107f,.001f);break;
+        case 33: Pass=!bStats;break;
+        case 34: Pass=!bHelp && !bPendingShot && IFileManager::Get().FileSize(*LastPhoto)>1152;break;
+        case 35: Pass=LensDial==0;break;
+        case 36: Pass=Dial==TEXT("1");break;
+        case 37: Pass=Dial==TEXT("11");break;
+        case 38: Pass=bTour && Route==10;break;
+        case 39: Pass=bStop;break;
+        case 40: Pass=!bStop;break;
+        case 41: Pass=!bTour;break;
+        case 42: Pass=bFlying;break;
+        case 43: Pass=!bFlying;break;
+        case 44: Pass=LensDial==1;break;
+        case 45: Pass=Dial==TEXT("2");break;
+        case 46: Pass=Dial==TEXT("21");break;
+        case 47: Pass=Dial==TEXT("212");break;
+        case 48: Pass=bCamera && bFlying && Lens==211;break;
+        case 49: Pass=bAtlas && (Plan!=nullptr||HighStreet!=nullptr);break;
+        case 50: Pass=bAtlas;break;
+        case 51: Pass=!bAtlas && !bFlying && !bTour && FVector::DistSquared2D(Feet,StandingPlace(Spot))<225.;break;
+        case 52: Pass=bHelp;break;
+        case 53: Pass=!bHelp && !bAtlas;break;
+        case 54: Pass=Options.bThird;break;
+        case 55: Pass=!Options.bThird;break;
+        case 56: Pass=!bFlying && !bTour && Lens==0;break;
+        case 57: Pass=Options.Quality==1;break;
+        case 58: Pass=Options.Upscale==1;break;
+        case 59: Pass=Options.Weather==4;break;
+        case 60: Pass=Options.Audio==1;break;
+        case 61: Pass=Options.bThird;break;
+        case 62: Pass=Options.Cap==60;break;
+        case 63: Pass=Options.Sensitivity<.103f;break;
+        case 64: Pass=Options.Quality==1 && Options.WalkStyle==1;break;
+        case 65: Pass=Options.Quality==0;break;
+        case 66: Pass=Options.WalkStyle==2;break;
+        case 67: Pass=Options.WalkStyle==0;break;
+        case 68: Pass=Options.WalkStyle==1;break;
+        case 69: Pass=Options.WalkStyle==2;break;
+        case 70: Pass=Options.Lumen==1;break;
+        case 71: Pass=Options.Lumen==2;break;
+        case 72: Pass=Options.Lumen==0;break;
+        case 73: Pass=Options.Quality==1 && Options.Lumen==0 && Options.WalkStyle==2;break;
     }
     UE_LOG(LogTemp,Display,TEXT("THAMES_ACTION %02d %s pass=%d"),MenuStage+1,*Actions[MenuStage].ToString(),Pass);
+    if(!RecordPath.IsEmpty())
+    {
+        const FString Step=FString::Printf(TEXT("%d,%s,%d\n"),MenuStage+1,*Actions[MenuStage].ToString(),int(Pass));
+        if(!FFileHelper::SaveStringToFile(Step,*(RecordPath/TEXT("panel-actions.csv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
+            &IFileManager::Get(),FILEWRITE_Append)){FinishTest(false);return;}
+    }
     if(!Pass){FinishTest(false);return;}
     bMenuHold=false;
     if(++MenuStage==UE_ARRAY_COUNT(Actions))

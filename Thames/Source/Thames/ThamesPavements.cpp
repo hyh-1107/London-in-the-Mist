@@ -68,15 +68,45 @@ bool FThamesLife::OpenPavements(int32 Expected)
     }
     Footfalls.SetNumUninitialized(Samples);
     FMemory::Memcpy(Footfalls.GetData(),P,12ll*Samples);
+    PavementLevels104.Reset(Paths);
+    for(const FWalkLane& Lane:WalkLanes)
+    {
+        float Bottom=Footfalls[Lane.First].Z,Top=Bottom;
+        for(int32 K=1;K<Lane.Steps;++K)
+        {
+            const float Height=Footfalls[Lane.First+K].Z;
+            Bottom=FMath::Min(Height,Bottom);
+            Top=FMath::Max(Height,Top);
+        }
+        if(!FMath::IsFinite(Top)||!FMath::IsFinite(Bottom))return false;
+        PavementLevels104.Emplace(double(Bottom),double(Top));
+    }
     UE_LOG(LogTemp,Display,TEXT("THAMES_PAVEMENTS people=%d paths=%d points=%d sectors=%d"),Total,Paths,Samples,WalkGrid.Num());
     return true;
 }
 
+void FThamesLife::GuardPed104(FVector& Wanted,const FVector& From,double Dt,double Radius)const
+{
+    if(!BikeHere104()||FMath::Abs(Wanted.Z-Visitor.Z)>146.)return;
+    const double D=FVector::DistSquared2D(From,Wanted);
+    if(D>FMath::Square(451.)||FVector::DistSquared2D(Wanted,Visitor)>FMath::Square(486.))return;
+    // Do not let an advancing gait or an old displacement cross a stopped wheel.
+    // Long arcs converge quickly when the cyclist clears them. No permanent route edits.
+    const double Stride=FMath::Clamp(Dt*412.,2.5,49.);
+    if(D>FMath::Square(Stride))Wanted=From+(Wanted-From).GetClampedToMaxSize(Stride);
+    const FVector A=VisitorPoint104(From);
+    const FVector B=VisitorPoint104(Wanted);
+    const double Before=FVector::DistSquared2D(From,A);
+    const double After=FVector::DistSquared2D(Wanted,B);
+    const double Buffer=Radius+37.;
+    if(After<Buffer*Buffer&&After<Before)Wanted=From;
+}
 void FThamesLife::StepPavements(const FVector& Camera,float Delta)
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(Thames_Pavements);
     OnPavement=0;
-    if(WalkLanes.IsEmpty())return;
+    ++PavementTick104;
+    if(WalkLanes.IsEmpty()||PavementLevels104.Num()!=WalkLanes.Num())return;
     const auto Cell=ThamesPavements::Cell(Camera.X,Camera.Y);
     if(Cell!=WalkerCell)
     {
@@ -92,7 +122,11 @@ void FThamesLife::StepPavements(const FVector& Camera,float Delta)
     for(int32 Index:NearbyLanes)
     {
         const FWalkLane& Lane=WalkLanes[Index];
-        const double CentreDistance=FMath::Square(Camera.X-Lane.X)+FMath::Square(Camera.Y-Lane.Y);
+        // Reject even the pre-warm band before any individual phase sampling
+        // when the player is flying well above an otherwise busy pavement.
+        const auto& Span104=PavementLevels104[Index];
+        const double ZGap104=Camera.Z-FMath::Clamp(Camera.Z,Span104.X,Span104.Y);
+        const double CentreDistance=FMath::Square(Camera.X-Lane.X)+FMath::Square(Camera.Y-Lane.Y)+FMath::Square(ZGap104);
         if(CentreDistance>FMath::Square(Sight+Lane.Radius+5350.))continue;
         const double Turn=Seconds*Lane.Hz;
         const double Cycle=Turn-FMath::FloorToDouble(Turn);
@@ -109,6 +143,12 @@ void FThamesLife::StepPavements(const FVector& Camera,float Delta)
             if(Rain)Companies[Person.Umbrella].bPavement=true;
             Group.bPavement=true;
             if(CentreDistance>FMath::Square(Sight+Lane.Radius+2060.))continue;
+            // A direction reversal can take a route round a cell corner. Include its centre and
+            // the full extents when choosing the preload ring, not just the visitor position.
+            if(Person.LastLaneTick104+1u!=PavementTick104){
+                Person.Offset=FVector::ZeroVector;Person.bShowing=false;
+            }
+            Person.LastLaneTick104=PavementTick104;
             const double Raw=(Cycle+Person.Start)*Lane.Steps;
             const double Distance=Raw>=Lane.Steps?Raw-Lane.Steps:Raw;
             const int32 I=FMath::Min(FMath::FloorToInt(Distance),Lane.Steps-1);
@@ -123,14 +163,15 @@ void FThamesLife::StepPavements(const FVector& Camera,float Delta)
             const int32 H=I?I-1:Lane.Steps-1;
             const int32 K=J==Lane.Steps-1?0:J+1;
             const FVector Towards=FMath::Lerp(FVector(Path[J]-Path[H]),FVector(Path[K]-Path[I]),Mix).GetSafeNormal2D();
-            if(bVisitor&&D<900.*900.)
+            if(bVisitor&&D<FMath::Square(BikeHere104()?1820.:900.))
             {
                 MakeRoom(P,Towards,Person.Offset,Delta);
                 P+=Person.Offset;
-                if(FVector::DistSquared2D(Camera,P)<36.*36.&&Camera.Z>P.Z-10.&&Camera.Z<P.Z+206.)continue;
+                if(BikeHere104()&&Person.bShowing)GuardPed104(P,Person.SeenAt104,Delta,24.5*Person.Scale);
+                else if(FVector::DistSquared2D(VisitorPoint104(P),P)<FMath::Square(BikeHere104()?59.:36.)&&Camera.Z>P.Z-10.&&Camera.Z<P.Z+206.)continue;
             }
             else Person.Offset=FVector::ZeroVector;
-            if(!WithinGreen(P)){Person.bShowing=false;Person.Offset=FVector::ZeroVector;continue;}
+            if(!bStreet95&&!WithinGreen(P)){Person.bShowing=false;Person.Offset=FVector::ZeroVector;continue;}
             const FRotator Facing(0.,FMath::RadiansToDegrees(FMath::Atan2(Towards.Y,Towards.X))-90.,0.);
             Group.Selection.Add(1000000+Id);
             // The root speed still matches the forward scale and VAT stride.
@@ -138,6 +179,9 @@ void FThamesLife::StepPavements(const FVector& Camera,float Delta)
             const float Height=.977f+float((uint32(Id)*1231u+14u)%46u)*.001f;
             const FTransform BodyPose(Facing,P,FVector(Body,1.f,Height)*Person.Scale);
             Group.Current.Add(BodyPose);
+            Person.SeenAt104=P;
+            if(bRange104)WalkMax104=FMath::Max(WalkMax104,FVector::DistSquared(Camera,P));
+            if(Group.Model.IsValid())RegisterStreet104(P,24.5*Person.Scale*Body,177.*Height*Person.Scale,1000000+Id);
             if(Rain)
             {
                 auto& Cover=Companies[Person.Umbrella];

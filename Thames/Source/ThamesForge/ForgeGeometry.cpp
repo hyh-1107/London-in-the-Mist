@@ -21,7 +21,7 @@ struct FGeo
     UStaticMesh* Mesh=nullptr;
     int32 NV=0,NF=0,Channels=0;
     bool bWalk=false,bNanite=false,bDF=false,bProxy=false;
-    bool ReadFile()
+    bool ReadFile(int32 Lod=0)
     {
         TArray<uint8> Bytes;
         const FString PathBin=File(TEXT("build/mesh/")+Id+TEXT(".bin"));
@@ -38,9 +38,13 @@ struct FGeo
         const int32* Indices=reinterpret_cast<const int32*>(Points+NV);
         const int16* Normals=reinterpret_cast<const int16*>(Indices+Wedges);
         const uint8* UVBytes=reinterpret_cast<const uint8*>(Normals)+(bWalk?0:Wedges*6);
+        const bool bJoinery=Def->HasTypedField<EJson::Object>(TEXT("joineryLod"));
+        const bool bAuthored=Lod==0&&(bJoinery||Def->HasTypedField<EJson::Object>(TEXT("bladeLod")));
+        if(!Lod)
+        {
         Mesh=Create<UStaticMesh>(Path);
         if(!Mesh)return false;
-        Mesh->SetNumSourceModels(1);
+        Mesh->SetNumSourceModels(bAuthored?2:1);
         Mesh->SetLightingGuid();
         Mesh->SetLightMapCoordinateIndex(0);
         Mesh->SetLightMapResolution(8);
@@ -67,7 +71,9 @@ struct FGeo
             bool bLeaves=false;
             if(Def->TryGetBoolField(TEXT("leaves"),bLeaves)&&bLeaves)
                 N.ShapePreservation=ENaniteShapePreservation::PreserveArea;
-            N.bLerpUVs=true;
+            // Proxy UV1.x is a palette lookup, not a continuous coordinate.
+            // Do not invent a new material index when simplifying a cluster.
+            N.bLerpUVs=!bProxy;
             N.KeepPercentTriangles=1;
             N.FallbackTarget=ENaniteFallbackTarget::PercentTriangles;
             N.FallbackPercentTriangles=FMath::Clamp(2600.f/NF,.045f,.40f);
@@ -75,7 +81,23 @@ struct FGeo
         Mesh->GetStaticMaterials().Reset();
         Mesh->GetSectionInfoMap().Clear();
         Mesh->GetOriginalSectionInfoMap().Clear();
-        FMeshDescription* D=Mesh->CreateMeshDescription(0);
+        if(bAuthored)
+        {
+            if(bWalk||bNanite||bDF||bProxy)return false;
+            Mesh->SetAutoComputeLODScreenSize(false);
+            Mesh->GetSourceModel(0).ScreenSize.Default=1.f;
+            Mesh->GetSourceModel(1).BuildSettings=S;
+            // SetNumSourceModels supplies a reduction from LOD0 by default.
+            // Keep the exact authored mesh and its surface attributes.
+            auto& Reduced=Mesh->GetSourceModel(1).ReductionSettings;
+            Reduced.BaseLODModel=1;
+            Reduced.PercentTriangles=1.f;
+            Reduced.PercentVertices=1.f;
+            Reduced.MaxDeviation=0.f;
+            Mesh->GetSourceModel(1).ScreenSize.Default=float(Def->GetNumberField(bJoinery?TEXT("joineryScreen"):TEXT("bladeScreen")));
+        }
+        }
+        FMeshDescription* D=Mesh->CreateMeshDescription(Lod);
         D->Empty();
         FStaticMeshAttributes A(*D);A.Register();
         auto Pos=A.GetVertexPositions();
@@ -107,10 +129,11 @@ struct FGeo
             UMaterialInterface* M=bWalk?UMaterial::GetDefaultMaterial(MD_Surface):Get<UMaterialInterface>(FString(TEXT("/Game/Thames/Surfaces/M_"))+Type);
             if(!M||Count<1||w+Count*3>Wedges)return false;
             const FName Name(Type);
-            int32 MaterialIndex=Mesh->GetStaticMaterials().Add(FStaticMaterial(M,Name,Name));
+            int32 MaterialIndex=Lod?Mesh->GetMaterialIndex(Name):Mesh->GetStaticMaterials().Add(FStaticMaterial(M,Name,Name));
+            if(MaterialIndex<0)return false;
             FMeshSectionInfo Info(MaterialIndex);Info.bEnableCollision=bWalk;Info.bCastShadow=!bWalk;
-            Mesh->GetSectionInfoMap().Set(0,MaterialIndex,Info);
-            Mesh->GetOriginalSectionInfoMap().Set(0,MaterialIndex,Info);
+            Mesh->GetSectionInfoMap().Set(Lod,MaterialIndex,Info);
+            Mesh->GetOriginalSectionInfoMap().Set(Lod,MaterialIndex,Info);
             FPolygonGroupID Group=D->CreatePolygonGroup();SlotNames[Group]=Name;
             for(int i=0;i<Count;i++)
             {
@@ -147,7 +170,16 @@ struct FGeo
         if(w!=Wedges)return false;
         UStaticMesh::FCommitMeshDescriptionParams Commit;
         Commit.bUseHashAsGuid=true;
-        Mesh->CommitMeshDescription(0,Commit);
+        Mesh->CommitMeshDescription(Lod,Commit);
+        if(Lod)return true;
+        if(bAuthored)
+        {
+            FGeo Detail;
+            Detail.Mesh=Mesh;
+            Detail.Def=Def->GetObjectField(bJoinery?TEXT("joineryLod"):TEXT("bladeLod"));
+            Detail.Id=Detail.Def->GetStringField(TEXT("id"));
+            if(!Detail.ReadFile(1))return false;
+        }
         Mesh->CreateBodySetup();
         UBodySetup* Body=Mesh->GetBodySetup();
         Body->CollisionTraceFlag=bWalk?CTF_UseComplexAsSimple:CTF_UseSimpleAsComplex;
@@ -170,6 +202,27 @@ static bool FlushGeo(TArray<FGeo>& Batch)
         if(!B.Mesh->GetRenderData() || B.Mesh->GetRenderData()->LODResources.Num()<1 || B.Mesh->GetRenderData()->LODResources[0].GetNumTriangles()<1)
         {
             UE_LOG(LogThamesForge,Error,TEXT("Mesh has no triangles %s (%d source)"),*B.Id,B.NF);return false;
+        }
+        if(B.bProxy&&B.bNanite)
+        {
+            if(!B.Mesh->HasValidNaniteData()||B.Mesh->GetNaniteSettings().bLerpUVs)
+            {
+                UE_LOG(LogThamesForge,Error,TEXT("Invalid far geometry %s"),*B.Id);
+                return false;
+            }
+            UE_LOG(LogThamesForge,Display,TEXT("Distant Nanite %s (%d faces)"),*B.Id,B.NF);
+        }
+        const bool bWindow=B.Def->HasTypedField<EJson::Object>(TEXT("joineryLod"));
+        if(bWindow||B.Def->HasTypedField<EJson::Object>(TEXT("bladeLod")))
+        {
+            const auto& Levels=B.Mesh->GetRenderData()->LODResources;
+            if(Levels.Num()!=2||!Levels[1].GetNumTriangles()||Levels[1].GetNumTriangles()>=Levels[0].GetNumTriangles())return false;
+            UE_LOG(LogThamesForge,Display,TEXT("%s LOD %s %d -> %d"),bWindow?TEXT("Window"):TEXT("Grass"),*B.Id,Levels[0].GetNumTriangles(),Levels[1].GetNumTriangles());
+            if(int32(Levels[1].GetNumTriangles())!=B.Def->GetObjectField(bWindow?TEXT("joineryLod"):TEXT("bladeLod"))->GetIntegerField(TEXT("triangles")))
+            {
+                UE_LOG(LogThamesForge,Error,TEXT("Unexpected reduction of authored mesh %s"),*B.Id);
+                return false;
+            }
         }
         if(B.bWalk)B.Mesh->GetBodySetup()->CreatePhysicsMeshes();
         if(!Save(B.Mesh))return false;
@@ -194,8 +247,13 @@ bool BakeGeometry()
         FGeo B;
         B.Def=Meshes[i]->AsObject();
         B.Id=B.Def->GetStringField(TEXT("id"));
-        B.Path=FString(TEXT("/Game/Thames/Mesh/"))+B.Id.Mid(2,2)+TEXT("/")+B.Id;
-        if(!Only.IsEmpty()&&!B.Id.StartsWith(Only))continue;
+        B.Path=Set==TEXT("StreetThings104")?FString(TEXT("/Game/Thames/StreetThings104/"))+B.Id:
+            FString(TEXT("/Game/Thames/Mesh/"))+B.Id.Mid(2,2)+TEXT("/")+B.Id;
+        if(Only==TEXT("BladeLods"))
+        {
+            if(!B.Def->HasTypedField<EJson::Object>(TEXT("bladeLod")))continue;
+        }
+        else if(!Only.IsEmpty()&&!B.Id.StartsWith(Only))continue;
         if(!bForce&&FPackageName::DoesPackageExist(B.Path)){Skipped++;continue;}
         if(!B.ReadFile())
         {

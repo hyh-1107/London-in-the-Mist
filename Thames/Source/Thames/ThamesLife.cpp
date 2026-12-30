@@ -1,6 +1,17 @@
 #include "ThamesLife.h"
+#include "ThamesCivic104.h"
+#include "ThamesHabitat104.h"
+#include "ThamesMetro.h"
+#include "ThamesEvents96.h"
+#include "Components/PoseableMeshComponent.h"
+#include "Misc/PackageName.h"
+#include "Engine/SkeletalMesh.h"
+#include "Misc/PackageName.h"
 #include "ThamesWalkLists.inl"
 #include "ThamesDistrict.h"
+#if WITH_EDITOR
+namespace ThamesReview { void Attach(AThamesBindings*); }
+#endif
 #include "ThamesData.h"
 #include "Engine/AssetManager.h"
 #include "Engine/World.h"
@@ -100,20 +111,29 @@ bool FThamesLife::Open(UWorld* W,FThamesOptions& O)
             break;
         }
     }
+#if WITH_EDITOR
+    ThamesReview::Attach(Host.Get());
+#endif
     if(Host->Clock)MPC=World->GetParameterCollectionInstance(Host->Clock);
     TMap<FString,TSoftObjectPtr<UStaticMesh>> Assets;
     for(auto& Mesh:Host->Movables)Assets.Add(Mesh.ToSoftObjectPath().GetAssetName(),Mesh);
     using FS=FThamesSurvey;
-    const auto Life=FS::Read(TEXT("Population.json"));
-    if(!Life)return false;
+    const auto SourceLife=FS::Read(TEXT("Population.json"));
+    if(!SourceLife)return false;
+    const auto Life=MakeShared<FJsonObject>();
+    Life->Values=SourceLife->Values;
+    const TSharedPtr<FJsonObject>* Network=nullptr;
+    if(Life->TryGetObjectField(TEXT("metro"),Network))MetroData=*Network;
     NumFrames=Life->GetIntegerField(TEXT("frames"));TickRate=24.f/Life->GetNumberField(TEXT("stride"));
     if(NumFrames<=0)return false;
     const TCHAR* Args=FCommandLine::Get();
     bReplay=!Life->HasField(TEXT("streamCount"))||FParse::Param(Args,TEXT("THReplay"))||!IFileManager::Get().FileExists(*FS::Asset(TEXT("Circulation.bin")));
     bCheckMotion=FParse::Param(Args,TEXT("THMotionQA"));
+    Life->TryGetBoolField(TEXT("architectureOnly"),bArchitectureOnly);
     if(!bReplay)
     {
-        if(!OpenClips(Life->GetIntegerField(TEXT("streamCount")))||!OpenDrivers())return false;
+        if(!OpenClips(Life->GetIntegerField(TEXT("streamCount"))))return false;
+        if(!bArchitectureOnly && !OpenDrivers())return false;
     }
     else
     {
@@ -122,6 +142,8 @@ bool FThamesLife::Open(UWorld* W,FThamesOptions& O)
     }
     FParse::Value(Args,TEXT("THTime="),Seconds);
     Seconds=FMath::Max(0.,Seconds);
+    if(bArchitectureOnly&&!bReplay&&!Life->HasField(TEXT("excursion"))
+        &&!LoadTrip102(Assets,Life))return false;
     Deflection.SetNumZeroed(Tracks.Num());
     SampleTracks();
     const auto& E=Life->GetObjectField(TEXT("wheel"));
@@ -144,9 +166,9 @@ bool FThamesLife::Open(UWorld* W,FThamesOptions& O)
             if(V.Num()!=4)return false;
             Channel.Add(FWaterKey{FVector(V[0]->AsNumber(),V[1]->AsNumber(),0),FVector(V[2]->AsNumber(),V[3]->AsNumber(),0).GetSafeNormal()});
         }
-        if(CourseLength<1000.||Channel.Num()<4||!LaunchTracks.Contains(44))return false;
+        if(CourseLength<1000.||Channel.Num()<4||!LaunchTracks.Contains(LaunchBody102))return false;
         LaunchOrigin=FTransform(Channel[0].Head.Rotation(),Channel[0].Pos);
-        Launch=LaunchOrigin;bAlongside=true;
+        Launch=LaunchOrigin;bAlongside=true;MoveLaunch(0.);
         UE_LOG(LogTemp,Display,TEXT("THAMES_LAUNCH course=%.2fm keys=%d tracks=%d"),CourseLength*.01,Channel.Num(),LaunchTracks.Num());
     }
     Shops.Reset();
@@ -173,14 +195,43 @@ bool FThamesLife::Open(UWorld* W,FThamesOptions& O)
             Entry->TryGetStringField(TEXT("description"),Unit.Description);
             Entry->TryGetStringField(TEXT("website"),Unit.Website);
             Entry->TryGetStringField(TEXT("mapURL"),Unit.MapURL);
+            // The previous directions page labels its tab as Old Nick in Holborn.
+            // Keep the verified Westminster address and the same approved host.
+            if(Unit.Website==TEXT("https://www.ststephenstavern.co.uk/find-us"))
+                Unit.Website=TEXT("https://www.ststephenstavern.co.uk/");
+            Unit.MapURL.ReplaceInline(TEXT("Westminster%20Station%20Westminster%20Station"),
+                TEXT("Westminster%20Station"),ESearchCase::CaseSensitive);
             Entry->TryGetStringField(TEXT("verified"),Unit.Verified);
             if(Unit.Width<78.||Unit.Height<198.)return false;
         }
         UE_LOG(LogTemp,Display,TEXT("THAMES_PREMISES %d"),Shops.Num());
     }
-    // The original winter-coat scan still has its original stride in the pose atlas.
-    AvatarMesh=Assets.FindRef(TEXT("M_6d95dcc1250d349681cdeb"));
-    if(AvatarMesh.IsNull())AvatarMesh=Assets.FindRef(Life->GetStringField(TEXT("avatar")));
+    // Request both views before the first reveal. Switching views never
+    // incurs a load or resets the current gait, and releases no shared asset.
+    TArray<FSoftObjectPath> Models;
+    bClassic103=Settings->bClassic103;
+    if(bClassic103){
+        // A single skeletal mesh for every outdoor third-person pose.
+        static constexpr const TCHAR* Looks[]={
+            #include "ThamesTravellerModels.inl"
+        };
+        static_assert(UE_ARRAY_COUNT(Looks)==int32(ETravellerLook::Count));
+        HandProp=TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(FString(Looks[int32(ETravellerLook::FirstPerson)])));
+        TravellerSkin=TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(TEXT("/Game/Thames/Traveller88/SK_Traveller88.SK_Traveller88")));
+        Models.Add(TravellerSkin.ToSoftObjectPath());Models.Add(HandProp.ToSoftObjectPath());
+        for(int32 I=0;I<6;++I){
+            const FString AssetName99=FString::Printf(TEXT("SK_Tailored99_%d"),I+1);
+            const FString Package99=FString(TEXT("/Game/Thames/Traveller88/"))+AssetName99;
+            if(!FPackageName::DoesPackageExist(Package99))continue;
+            Looks99[I]=TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(Package99+TEXT(".")+AssetName99));
+            Models.Add(Looks99[I].ToSoftObjectPath());
+        }
+    }else if(!Settings->Profile102.Person.Modern104()){
+        Rig.Whole.Queue(Settings->Profile102.Person);
+        Rig.Hands.Queue(Settings->Profile102.Person,true);
+    }
+    Rig.Bike.Request(Models);
+    WardrobeTicket=UAssetManager::GetStreamableManager().RequestAsyncLoad(Models,FStreamableDelegate(),FStreamableManager::AsyncLoadHighPriority);
     TMap<FString,int> BatchIndex;
     TMap<int,FTransform> RestPoses;
     for(auto& Val:Life->GetArrayField(TEXT("instances")))
@@ -228,7 +279,7 @@ bool FThamesLife::Open(UWorld* W,FThamesOptions& O)
         if(I.Local>=615&&I.Local<=617)G.bWater=true;
         if(bReplay&&Family==TEXT("73"))I.Track=-1;
         if(I.Track>=Tracks.Num())return false;
-        if(I.Track>=0&&!(I.Track==44&&I.PassengerSeed!=0))RestPoses.Add(I.Track,I.At);
+        if(I.Track>=0&&!(I.Track==LaunchBody102&&I.PassengerSeed!=0))RestPoses.Add(I.Track,I.At);
         if(!bReplay&&I.bOffstage&&Clips.IsValidIndex(I.Track)&&Clips[I.Track].Kind==2)
             Crossers.Remove(Clips[I.Track].Parent);
     }
@@ -236,11 +287,12 @@ bool FThamesLife::Open(UWorld* W,FThamesOptions& O)
     if(Life->HasField(TEXT("umbrellaGrips")))
         for(const auto& Field:Life->GetObjectField(TEXT("umbrellaGrips"))->Values)
             Grips.Add(FCString::Atoi(*Field.Key),FS::V(Field.Value->AsArray()));
-    if(LondonBank::WalkerLanes>0 && Life->HasField(TEXT("streetPopulation")) && !FParse::Param(Args,TEXT("THNoPavements")) &&
+    if(!bArchitectureOnly && LondonBank::WalkerLanes>0 && Life->HasField(TEXT("streetPopulation")) && !FParse::Param(Args,TEXT("THNoPavements")) &&
        !OpenPavements(Life->GetIntegerField(TEXT("streetPopulation"))))
     {
         UE_LOG(LogTemp,Error,TEXT("THAMES: pedestrian path catalogue is stale or malformed"));return false;
     }
+    if(!OpenStreet95(Life,Assets))return false;
     // Light is inside the open clock, not on the painted outer drum.
     for(const auto& G:Companies)for(const auto& Part:G.Members)if(Part.Dial==4)
     {
@@ -280,6 +332,7 @@ bool FThamesLife::Open(UWorld* W,FThamesOptions& O)
         auto C=FS::V(Item->GetArrayField(TEXT("color")));P.Colour=FLinearColor(C.X,C.Y,C.Z);
         P.Power=Item->GetNumberField(TEXT("watts"));P.bEvening=Item->GetBoolField(TEXT("night"));
         const FString Fixture=Item->GetStringField(TEXT("name"));
+        P.bConcourse=Fixture.StartsWith(TEXT("Concourse | "));
         P.bShop=Fixture.StartsWith(TEXT("Hospitality"))||Fixture.StartsWith(TEXT("Café"))||Fixture.StartsWith(TEXT("Saloon"));
         P.bStreet=Fixture.StartsWith(TEXT("Pavement"))||Fixture.StartsWith(TEXT("Sturgeon"))||Fixture.StartsWith(TEXT("Pier light"));
         P.bBridge=Fixture.StartsWith(TEXT("Arch "));
@@ -305,9 +358,25 @@ bool FThamesLife::Open(UWorld* W,FThamesOptions& O)
         else P.Track=-1;
         Lamps.Add(MoveTemp(P));
     }
+    BuildLightIndex94();
     bFrozen=FParse::Param(FCommandLine::Get(),TEXT("THStill"));
     FParse::Value(FCommandLine::Get(),TEXT("THTime="),Seconds);
+    if(bArchitectureOnly)
+    {
+        UE_LOG(LogTemp,Display,TEXT("THAMES_QUIET drivers=%d birds=%d launch=%d shops=%d pods=%d tracks=%d"),Drivers.Num(),Flock.Num(),int32(bAlongside),Shops.Num(),Pods.Num(),Tracks.Num());
+    }
     UE_LOG(LogTemp,Display,TEXT("THAMES_LIFE tracks=%d groups=%d lamps=%d catalogue=%d sky=%d sun=%d MPC=%d"),Tracks.Num(),Companies.Num(),Lamps.Num(),Assets.Num(),Sky.IsValid(),Sun.IsValid(),MPC.IsValid());
+    if(bStreet95&&!O.bNoLife){
+        Quarter104=MakeShared<FThamesQuarter104>();
+        Quarter104->Open(*this);
+        if(!FParse::Param(FCommandLine::Get(),TEXT("THNoNature104"))){
+            Habitat104=MakeShared<FThamesHabitat104>();
+            if(!Habitat104->Open(*this)){
+                THAMES_EVENT96(Warning,TEXT("HABITAT104 missing or incorrect file. Original timetable retained."));
+                Habitat104.Reset();
+            }
+        }
+    }
     bReady=true;SetWeather(true);
     return true;
 }
@@ -334,7 +403,7 @@ bool FThamesLife::OpenClips(int32 Expected)
     UE_LOG(LogTemp,Display,TEXT("THAMES_CIRCULATION tracks=%d keys=%lld memory=%.2fMiB"),Count,Samples,Keys.Num()/1048576.);
     return true;
 }
-void FThamesLife::SampleTracks()
+void FThamesLife::SampleTracks(const FVector* Focus104)
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(Thames_Transit);
     if(!NumFrames)return;
@@ -344,6 +413,14 @@ void FThamesLife::SampleTracks()
         for(int i=0;i<Clips.Num();++i)
         {
             const auto& Segment=Clips[i];
+            if(bArchitectureOnly&&Focus104&&Segment.Kind==0){
+                // The packed bank contains eight timepiece mechanisms plus the
+                // passenger launch. Far clock faces retain their last silhouette.
+                const bool Ship104=bAlongside&&LaunchTracks.Contains(i);
+                const FVector Centre=Ship104?LaunchOrigin.GetLocation():Tracks[i].GetLocation();
+                if(!(Ship104&&bSailing)&&FVector::DistSquared(Centre,*Focus104)>
+                   FMath::Square(Ship104?54200.:97500.))continue;
+            }
             if(Clips.Num()==UE_ARRAY_COUNT(LondonBank::Motion)&&LondonBank::Motion[i]==0)
             {
                 // Keep an unambiguously off-map root. Never draw a stale pose.
@@ -394,7 +471,45 @@ void FThamesLife::SampleTracks()
 void FThamesLife::MakeRoom(const FVector& P,FVector Heading,FVector& Prev,float Delta)
 {
     FCollisionQueryParams Query(SCENE_QUERY_STAT(Thames_PersonalSpace),true);
-    const FVector Local=Visitor-P;
+    FVector Local=VisitorPoint104(P)-P;
+    // See a fast bicycle early. Pick a safe side on the existing footway,
+    // never replace the physical contact test with an avoidance hint.
+    if(BikeHere104()&&Rig.Bike.Speed>104.){
+        const double Lead=FMath::Clamp(Rig.Bike.Speed*.58,164.,1510.);
+        const double Ahead=FVector::DotProduct(P-Visitor,BikeAxis104);
+        if(Ahead>0.&&Ahead<Lead+295.){
+            Local=Visitor+BikeAxis104*FMath::Min(Ahead,Lead)-P;
+            Heading=BikeAxis104;
+        }
+    }
+    // A cyclist turning into a shared path can be a full lane away from
+    // the straight-ahead extrapolation. Give the walker time to sidestep.
+    // A route on a deck above a person does not displace them below.
+    if(AheadCount104&&FVector::DistSquared2D(P,Visitor)<FMath::Square(1900.)){
+        // Once a signed bend is available its swept centreline owns the
+        // side decision, including a safe distance outside the lane. Picking
+        // the *smaller* of tangent and route distances can flip the side on
+        // the approach and guide a walker into the front wheel. Use the same
+        // local search radius as below. Free riding still uses the tangent.
+        double Best104=FMath::Square(470.);
+        FVector Prev104=Visitor;
+        for(int32 J104=0;J104<AheadCount104;++J104){
+            const FVector Next104=CourseAhead104[J104];
+            const FVector AB104=Next104-Prev104;
+            const double DD104=AB104.SizeSquared2D();
+            if(DD104>4.&&DD104<FMath::Square(431.)){
+                const FVector VP104=P-Prev104;
+                const double U104=FMath::Clamp((VP104.X*AB104.X+VP104.Y*AB104.Y)/DD104,0.,1.);
+                const FVector To104=AB104*U104-VP104;
+                if(To104.SizeSquared2D()<Best104&&FMath::Abs(To104.Z)<109.&&(AB104|BikeAxis104)>0.){
+                    Best104=To104.SizeSquared2D();
+                    Local=To104;
+                    Heading=AB104.GetSafeNormal2D();
+                }
+            }
+            Prev104=Next104;
+        }
+    }
     if(Local.SizeSquared2D()>470.*470.||FMath::Abs(Local.Z)>112){Prev=FVector::ZeroVector;return;}
     FVector Side=FVector::CrossProduct(FVector::UpVector,Heading);
     double Along=FVector::DotProduct(Local,Heading);
@@ -403,6 +518,12 @@ void FThamesLife::MakeRoom(const FVector& P,FVector Heading,FVector& Prev,float 
     double Clearance=FMath::Clamp(89.-FMath::Abs(Across),0.,85.);
     if(Clearance*Overtake<.01&&Prev.IsNearlyZero(.5)){Prev=FVector::ZeroVector;return;}
     const double Direction=FMath::Abs(Across)<16&&Prev.Size2D()>8?FMath::Sign(FVector::DotProduct(Prev,Side)):Across>0?-1.:1.;
+    // Commit to the same kerb while crossing a marked course. When the
+    // bicycle brakes, avoid immediately stepping back under the front tyre.
+    const double CourseSide104=FVector::DotProduct(Prev,Side);
+    const bool Hold104=AheadCount104&&FMath::Abs(Across)<53.&&FMath::Abs(CourseSide104)>15.;
+    const double StepSide104=Hold104?FMath::Sign(CourseSide104):Direction;
+    if(AheadCount104)Clearance=FMath::Clamp(105.+Across*StepSide104,0.,128.);
     auto Test=[&](const FVector Push,FVector& Safe)
     {
         const FVector Q=P+Push;
@@ -415,10 +536,10 @@ void FThamesLife::MakeRoom(const FVector& P,FVector Heading,FVector& Prev,float 
     FVector Goal=FVector::ZeroVector;
     if(Clearance*Overtake>0)
     {
-        const FVector Wanted=Side*Direction*Clearance*Overtake;
+        const FVector Wanted=Side*StepSide104*Clearance*Overtake;
         if(!Test(Wanted,Goal)&&!Test(Wanted*.60,Goal))Test(Wanted*(-1.06),Goal);
     }
-    Prev=FMath::VInterpTo(Prev,Goal,Delta,6.4f);
+    Prev=BikeHere104()?FMath::VInterpConstantTo(Prev,Goal,Delta,198.f):FMath::VInterpTo(Prev,Goal,Delta,6.4f);
 }
 void FThamesLife::Passersby(float Delta,const FVector& Camera)
 {
@@ -600,14 +721,38 @@ void FThamesLife::StepPopulation(const FVector& Eye,float Delta)
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(Thames_Timetables);
     NumLive=0;Pending=0;NumGroups=0;
+    Bodies104.Reset();
+    WalkMax104=RoleMax104=NatureMax104=BirdMax104=0.;
     if(Settings->bNoLife)return;
     for(auto& C:Companies)
     {
         C.Selection.Reset();C.Current.Reset();
         C.PavementNearest=DBL_MAX;C.bPavement=false;
     }
-    if(!Settings->bIsolatePeople)StepPavements(Eye,Delta);
+    OnPavement=0;
+    if((!bArchitectureOnly || (bStreet95&&Settings->Shows95(0)))&&!Settings->bIsolatePeople)
+        StepPavements(Eye,bFrozen?0.f:Delta);
+    if(bStreet95)StepStreet95(Eye,bFrozen?0.:double(Delta));
     StepLocal(bFrozen?0.:double(Delta),Eye);
+    if(Quarter104){Quarter104->Tick(*this,Eye,bFrozen?0.:double(Delta));NumLive+=Quarter104->Playing;}
+    if(Habitat104)Habitat104->Tick(*this,Eye,bFrozen?0.:double(Delta));
+    if(bRange104&&Elapsed>=PeopleDue104){
+        PeopleDue104=Elapsed+.4;
+        double Longest=0.,Car=0.,Bus=0.,Boat=0.;int32 Driven=0,Breach=0;
+        for(int32 Run:Active104){
+            const auto& R=Runs95[Run];
+            if(!R.bAwake104)continue;
+            ++Driven;
+            const double Dist=FVector::Distance(Eye,R.Body.GetLocation());
+            if(Dist>R.Limit104()+.001)++Breach;
+            Longest=FMath::Max(Longest,Dist/R.Limit104());
+            if(R.Tag==3)Boat=FMath::Max(Boat,Dist);
+            else if(R.Length>500.)Bus=FMath::Max(Bus,Dist);
+            else Car=FMath::Max(Car,Dist);
+        }
+        THAMES_EVENT96(Display,TEXT("RANGE104 t=%.3f pos=%.2f,%.2f,%.2f total=%d active=%d probes=%d visible=%d car=%.1f bus=%.1f boat=%.1f ratio=%.5f leak=%d walkers=%d roles=%d touch=%d walk=%.1f role=%.1f nature=%.1f bird=%.1f"),
+            Seconds,Eye.X,Eye.Y,Eye.Z,Runs95.Num(),Driven,Probes104,TrafficView104.Num(),Car,Bus,Boat,Longest,Breach,OnPavement,Quarter104?Quarter104->Playing:0,Bodies104.Num(),FMath::Sqrt(WalkMax104),FMath::Sqrt(RoleMax104),FMath::Sqrt(NatureMax104),FMath::Sqrt(BirdMax104));
+    }
     for(auto& C:Companies)
     {
         if((Settings->bIsolateCars&&C.bVehicle&&!C.bRail)||
@@ -619,6 +764,11 @@ void FThamesLife::StepPopulation(const FVector& Eye,float Delta)
         {
             auto& Item=C.Members[i];
             // Apply the same actor-level gate to the travelling body, riders, glass and wheels.
+            // A passenger never inherits the landmark's skyline range.
+            if(Item.PassengerSeed&&((Item.Eye&&FVector::DistSquared(Eye,EyeCentre)>FMath::Square(23700.))||
+                (!Item.Eye&&Item.Track==LaunchBody102&&FVector::DistSquared(Eye,Launch.GetLocation())>FMath::Square(18500.)))){
+                Item.bVisible=false;continue;
+            }
             if(Item.bOffstage||((C.bVehicle||C.bCrowd||C.bGull||C.bWater)&&QuietTrack(Item.Track))){Item.bVisible=false;continue;}
             FTransform T=Item.Track>=0?Tracks[Item.Track]:Item.At;
             if(Item.Track>=0&&T.GetScale3D().GetAbsMax()<.004){Item.bVisible=false;continue;}
@@ -629,6 +779,9 @@ void FThamesLife::StepPopulation(const FVector& Eye,float Delta)
                 const FVector Root=Item.Track>=0?Tracks[Item.FleetRoot].GetLocation():T.GetLocation();
                 if(FVector::DistSquared(Eye,Root)<FMath::Square(Item.Far+16700.))bWanted=true;
                 if(GreenTraffic(Root)!=(Item.FleetSide>0)){Item.bVisible=false;continue;}
+            }
+            if(Item.Local>=800&&Item.Local<800+2*Shops.Num()&&FVector::DistSquared(Eye,T.GetLocation())>FMath::Square(Item.Far+8300.)){
+                Item.bVisible=false;continue;
             }
             if(Item.Local!=INDEX_NONE&&!PlaceLocal(Item,T,Eye)){Item.bVisible=false;continue;}
             if(Item.Eye==1)
@@ -651,7 +804,7 @@ void FThamesLife::StepPopulation(const FVector& Eye,float Delta)
             // A standing passenger has a transform local to the moving boat.
             // A shared heading is applied before the wave motion. The foot anchor
             // is invariant and the rocking deck follows the same track as the avatar.
-            if(Item.Track==44&&Item.PassengerSeed!=0&&Item.Eye==0)
+            if(Item.Track==LaunchBody102&&Item.PassengerSeed!=0&&Item.Eye==0)
             {
                 FTransform LocalPassenger=Item.At;
                 const double Phase=double(Item.PassengerSeed)*.8135;
@@ -664,7 +817,7 @@ void FThamesLife::StepPopulation(const FVector& Eye,float Delta)
             }
             // Two Swiss dials. Documentary daytime cycle, starting at 16:59:42,
             // shared by all cameras and reloads of this streaming cell.
-            if(Item.Dial)
+            if(Item.Dial&&FVector::DistSquared(Eye,T.GetLocation())<FMath::Square(97500.))
             {
                 const double Local=FMath::Fmod(61182.+Seconds,86400.);
                 const double Within=FMath::Fmod(Local,3600.);
@@ -714,11 +867,14 @@ void FThamesLife::StepPopulation(const FVector& Eye,float Delta)
             const double D=FVector::DistSquared(Eye,T.GetLocation());
             double Range=Item.Far;
             if(Settings->Quality && C.bCrowd)Range*=1.48;
+            if(C.bCrowd||Item.PassengerSeed)Range=FMath::Min(Range,14400.);
             if(D<FMath::Square(Range+(C.bVehicle?14500.:6900.)))bWanted=true;
             if(D>FMath::Square(Range+(Item.bVisible?2160.:0.))){Item.bVisible=false;continue;}
             Item.bVisible=true;
             C.Selection.Add(i);
             C.Current.Add(T);
+            if(C.bCrowd&&Item.Eye==0&&!Item.PassengerSeed&&C.Model.IsValid())
+                RegisterStreet104(T.GetLocation(),24.,173.,3000000+i);
             Nearest=FMath::Min(D,Nearest);
         }
         if(bWanted)C.Seen=Elapsed;
@@ -748,7 +904,7 @@ void FThamesLife::StepPopulation(const FVector& Eye,float Delta)
                 if(!C.Ticket||!C.Ticket->HasLoadCompleted())Pending++;
                 else if(C.Next<=Elapsed)
                 {
-                    UE_LOG(LogTemp,Warning,TEXT("THAMES Missing streamed mesh %s"),*C.Id);C.Next=Elapsed+300;
+                    THAMES_EVENT96(Warning,TEXT("THAMES Missing streamed mesh %s"),*C.Id);C.Next=Elapsed+300;
                 }
                 continue;
             }
@@ -823,14 +979,17 @@ void FThamesLife::StepLights(const FVector& Eye)
         TArray<int,TInlineAllocator<128>> Candidates;
         int Limit=MaxLightCount.GetValueOnGameThread();
         const bool Evening=Settings->Weather==4||Settings->Weather==5||Settings->Weather==3;
-        if(Limit<=0)Limit=Settings->Quality?(Evening?138:88):(Evening?81:43);
-        for(int i=0;i<Lamps.Num();i++)
+        if(Limit<=0)Limit=Settings->Quality?(Evening?138:88):Settings->WalkStyle==2?(Evening?48:24):
+            Settings->WalkStyle==1?(Evening?68:34):(Evening?81:43);
+        if(Settings->TrialLampLimit>0)Limit=FMath::Clamp(Settings->TrialLampLimit,1,160);
+        FindPracticalLights94(Eye);
+        for(int i:LocalLights94)
         {
             auto& L=Lamps[i];
             if(L.Track>=0&&Tracks[L.Track].GetScale3D().GetAbsMax()<.004)continue;
             FTransform T=L.Track>=0?L.Mount*Tracks[L.Track]:L.Base;
             float D=float(FVector::Distance(Eye,T.GetLocation()));
-            float Watt=L.Power*(L.bEvening?Day.Evening:Day.Lights);
+            float Watt=L.Power*(L.bConcourse?(L.bEvening?(.108f+.381f*Day.Evening):(.646f-.328f*Day.Evening)):(L.bEvening?Day.Evening:Day.Lights));
             float Range=FMath::Clamp(4600.f+FMath::Sqrt(Watt)*575.f+(L.Type==1?L.Width*.6f:0.f),4650.f,30700.f);
             Range*=Settings->Quality?1.42f:.90f;
             if(L.bWash && Evening)Range=Settings->Quality?83900.f:71900.f;
@@ -839,7 +998,16 @@ void FThamesLife::StepLights(const FVector& Eye)
             if(L.bShow){if(Bells<=.001f)continue;Range=3970.f;}
             if(L.bStreet && Evening)Range=Settings->Quality?19000.f:13300.f;
             if(L.Track>=0)Range=FMath::Min(Range,6900.f);
-            if(Watt>.054f&&D<Range+(L.Light.IsValid()?1470.f:0.f))
+            // Local pools under station ceilings. Keep just the landing lit from the street.
+            if(L.bConcourse)Range=Eye.Z>T.GetLocation().Z+86.0 ? 715.f : (Settings->Quality?2180.f:1660.f);
+            if(L.bPool94)
+            {
+                // No day cut in a covered space. The two fluxes are authored independently.
+                Watt=FMath::Lerp(L.Power,L.Width,Day.Evening);
+                Range=Settings->Quality?2850.f:2140.f;
+                if(D>810.f&&FMath::Abs(Eye.Z-T.GetLocation().Z)>650.)continue;
+            }
+            if(Watt>.054f&&D<Range+(L.Light.IsValid()?(L.bConcourse?290.f:1470.f):0.f))
             {
                 L.Score=D/FMath::Clamp(FMath::Sqrt(FMath::Sqrt(Watt)),.75f,3.5f)*(L.Light.IsValid()?.764f:1.f);
                 if(L.bWash&&Evening)L.Score*=L.bPalace?.06f:.215f;
@@ -885,7 +1053,7 @@ void FThamesLife::StepLights(const FVector& Eye)
             L.Light=Lamp;
             Lamp->SetMobility(EComponentMobility::Movable);
             Lamp->SetIntensityUnits(ELightUnits::Lumens);
-            const float Watt=L.Power*(L.bEvening?Day.Evening:Day.Lights)*Bulbs.GetValueOnGameThread();
+            const float Watt=L.Power*(L.bConcourse?(L.bEvening?(.108f+.381f*Day.Evening):(.646f-.328f*Day.Evening)):(L.bEvening?Day.Evening:Day.Lights))*Bulbs.GetValueOnGameThread();
             L.Gain=L.Type==2?.374f:.31f;
             if(L.bShop)L.Gain=PubScale.GetValueOnGameThread()*(L.bFascia?(Evening?.09f:.132f):L.bSconce?(Evening?.576f:.292f)*Wall.GetValueOnGameThread()*.62f:Evening?.095f:.106f);
             if(L.bCanopy)L.Gain*=ArcadeScale.GetValueOnGameThread()*(Evening?4.54f:3.41f);
@@ -905,9 +1073,17 @@ void FThamesLife::StepLights(const FVector& Eye)
             Lamp->SetLightColor(L.bPalace?L.Colour*FLinearColor(1,1.08f,1.01f):L.Colour,false);
             const float Dimension=L.Type==1?.66f*FMath::Max(L.Width,L.Height):0.f;
             const float RadiusScale=L.bStreet?158.f:L.bWash?197.f:L.bSconce?98.f:L.bShop?64.f:110.f;
-            Lamp->SetAttenuationRadius(L.bShow?108.f:FMath::Clamp(Dimension+FMath::Sqrt(FMath::Max(0.f,Watt))*RadiusScale,303.f,L.Type==1?7600.f:2200.f));
+            Lamp->SetAttenuationRadius(L.bConcourse?(L.bEvening?816.f:509.f):L.bShow?108.f:FMath::Clamp(Dimension+FMath::Sqrt(FMath::Max(0.f,Watt))*RadiusScale,303.f,L.Type==1?7600.f:2200.f));
             Lamp->SetCastShadows(L.bFascia&&L.Type==1&&Settings->Quality>0);
-            Lamp->SetVolumetricScatteringIntensity(.271f);
+            if(L.bPool94)
+            {
+                L.Target=FMath::Lerp(L.Power,L.Width,Day.Evening)*Bulbs.GetValueOnGameThread();
+                Lamp->SetIntensity(.025f*L.Target);
+                Lamp->SetAttenuationRadius(L.Radius);
+                Lamp->SetAffectTranslucentLighting(false);
+                Lamp->SetSpecularScale(.41f);
+            }
+            Lamp->SetVolumetricScatteringIntensity(L.bPool94?0.f:.271f);
             Lamp->SetupAttachment(Owner->GetRootComponent());
             Lamp->SetRelativeTransform(L.Track>=0?L.Mount*Tracks[L.Track]:L.Base);
             Lamp->RegisterComponent();
@@ -944,32 +1120,56 @@ void FThamesLife::UpdateRain()
         if(Settings->bNoTrees&&It->Layer==TEXT("Foliage")&&!It->IsHidden())It->SetActorHiddenInGame(true);
     }
 }
-void FThamesLife::AnimateAvatar(const FVector& Feet,float Yaw,float Speed,float Delta,bool bVisible)
+bool FThamesLife::TravellerReady() const
+{
+    if(bClassic103)return TravellerSkin.IsValid()&&HandProp.IsValid();
+    return bResident104||(Rig.Whole.Ready()&&Rig.Hands.Ready());
+}
+void FThamesLife::ClassicAvatar103(const FVector& Feet,float Yaw,float Speed,float Delta,bool bVisible)
 {
     if(!Host.IsValid()||!bReady)return;
-    if(!bVisible)
+    bTravellerShown=false;
+    const bool bHand=TravellerLook==ETravellerLook::FirstPerson;
+    if(!bVisible||bHands102||bHand||!TravellerSkin.IsValid())
     {
-        if(Avatar.IsValid()&&Avatar->IsVisible())Avatar->SetVisibility(false);
+        Rig.Hide();
         if(FaceBounce.IsValid()&&FaceBounce->IsVisible())FaceBounce->SetVisibility(false);
+        if(!bVisible||!bHand||!HandProp.IsValid())
+        {
+            if(Avatar.IsValid()&&Avatar->IsVisible())Avatar->SetVisibility(false);
+            return;
+        }
+        if(!Avatar.IsValid())
+        {
+            auto* Prop=NewObject<UStaticMeshComponent>(Host.Get(),NAME_None,RF_Transient);
+            Prop->SetMobility(EComponentMobility::Movable);Prop->SetStaticMesh(HandProp.Get());
+            Prop->SetCanEverAffectNavigation(false);Prop->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Prop->SetGenerateOverlapEvents(false);Prop->SetCastShadow(false);Prop->SetBoundsScale(1.3f);
+            Prop->SetupAttachment(Host->GetRootComponent());Prop->RegisterComponent();Avatar=Prop;
+        }
+        Avatar->SetWorldLocationAndRotation(Feet,FRotator(0,Yaw-90.,0));
+        Avatar->SetVisibility(true);bTravellerShown=true;
         return;
     }
-    if(!Avatar.IsValid())
+    if(Avatar.IsValid()&&Avatar->IsVisible())Avatar->SetVisibility(false);
+    if(!Rig.Body.IsValid())
     {
-        auto* Model=AvatarMesh.LoadSynchronous();if(!Model)return;
-        auto* Person=NewObject<UStaticMeshComponent>(Host.Get(),NAME_None,RF_Transient);
-        Person->SetMobility(EComponentMobility::Movable);Person->SetStaticMesh(Model);
+        auto* Person=NewObject<UPoseableMeshComponent>(Host.Get(),NAME_None,RF_Transient);
+        Person->SetMobility(EComponentMobility::Movable);
         Person->SetCanEverAffectNavigation(false);Person->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        Person->SetGenerateOverlapEvents(false);
-        Person->SetMaterial(0,LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Thames/Surfaces/M_Avatar.M_Avatar")));
-        Person->SetBoundsScale(1.3f);Person->SetupAttachment(Host->GetRootComponent());Person->RegisterComponent();
-        Avatar=Person;
-        // Gentle face-only sky bounce. The other pedestrians use the same scan,
-        // so leave its source albedo, pose atlas and the street lighting unmodified.
+        Person->SetGenerateOverlapEvents(false);Person->SetCastShadow(true);
+        Person->SetSkinnedAssetAndUpdate(TravellerSkin.Get());
         Person->SetLightingChannels(true,false,true);
+        Person->SetRelativeScale3D(FVector(.961,.965,1.));
+        Person->SetVisibility(false);
+        Person->SetupAttachment(Host->GetRootComponent());Person->RegisterComponent();
+        Person->SetComponentTickEnabled(false);
+        Rig.Body=Person;
+        Worn96=INDEX_NONE;
         auto* Bounce=NewObject<UPointLightComponent>(Host.Get(),NAME_None,RF_Transient);
         Bounce->SetMobility(EComponentMobility::Movable);
-        Bounce->SetupAttachment(Person);
-        Bounce->SetRelativeLocation(FVector(-17.,38.,179.));
+        Bounce->SetupAttachment(Person,FName(TEXT("Head")));
+        Bounce->SetRelativeLocation(FVector(-17.,34.,18.));
         Bounce->SetLightingChannels(false,false,true);
         Bounce->SetCastShadows(false);
         Bounce->SetIntensityUnits(ELightUnits::Candelas);
@@ -981,18 +1181,69 @@ void FThamesLife::AnimateAvatar(const FVector& Feet,float Yaw,float Speed,float 
         Bounce->RegisterComponent();
         FaceBounce=Bounce;
     }
-    GaitPhase+=Delta*(1.f-FloatPose*.945f)*FMath::Clamp(Speed/127.f,0.f,2.12f);
-    ActiveGait=FMath::FInterpTo(ActiveGait,FMath::Min(Speed/80.f,1.f),Delta,8.9f);
-    Avatar->SetVisibility(true);
+    if(Worn96!=Settings->Coat96){
+        const int Choice99=FMath::Clamp(Settings->Coat96,0,6);
+        USkeletalMesh* Outfit99=Choice99==0?TravellerSkin.Get():Looks99[Choice99-1].Get();
+        if(Outfit99){
+            if(Rig.Body->GetSkinnedAsset()!=Outfit99){
+                Rig.Body->SetSkinnedAssetAndUpdate(Outfit99);
+                Rig.Body->EmptyOverrideMaterials();
+                Rig.bWasVisible=false;
+            }
+
+            Worn96=Choice99;
+            THAMES_EVENT96(Display,TEXT("R99 worn=%d mesh=%s joints=%d"),Choice99,*Outfit99->GetName(),Rig.Body->BoneSpaceTransforms.Num());
+        }
+    }
+    bTravellerShown=Rig.Classic103(Feet,Yaw,Speed,Delta,FloatPose,LandPose,TravellerLook==ETravellerLook::Umbrella);
     if(auto* Bounce=FaceBounce.Get())
     {
-        if(!Bounce->IsVisible())Bounce->SetVisibility(true);
-        Bounce->SetIntensity(Settings->Weather==5?.00175f:Settings->Weather==4?.005f:.013f);
+        if(Bounce->IsVisible()!=bTravellerShown)Bounce->SetVisibility(bTravellerShown);
+        Bounce->SetIntensity(bMirror96?(Settings->Weather==5?.016f:.052f):(Settings->Weather==5?.00175f:Settings->Weather==4?.005f:.013f));
     }
-    // Keep the feet on the mesh origin. Blend into the held stride in flight,
-    // then absorb the last centimetres of motion as the legs take the weight.
-    Avatar->SetRelativeScale3D(FVector(.961,.965,1.-.032*FloatPose-.042*LandPose));
-    Avatar->SetWorldLocationAndRotation(Feet,FRotator(0,Yaw-90.f,-3.1f*FloatPose-2.6f*LandPose));
+}
+void FThamesLife::AnimateAvatar(const FVector& Feet,float Yaw,float Speed,float Delta,bool bVisible)
+{
+    if(!Host.IsValid()||!bReady||!Settings)return;
+    bTravellerShown=false;
+    if(bClassic103){ClassicAvatar103(Feet,Yaw,Speed,Delta,bVisible);return;}
+    const auto& Look=Settings->Profile102.Person;
+    const auto Ready=Rig.Whole.Fit(Host.Get(),Look);
+    const auto HandsReady=Rig.Hands.Fit(Host.Get(),Look,true);
+    if(!Ready||!HandsReady||!bVisible){
+        Rig.Hide();if(FaceBounce.IsValid())FaceBounce->SetVisibility(false);return;
+    }
+    const bool Near=bHands102;
+    Worn96=Look[ThamesAtelier102::Wardrobe];
+    if(!FaceBounce.IsValid()){
+        auto* Person=Rig.Whole.Leader();
+        auto* Bounce=NewObject<UPointLightComponent>(Host.Get(),NAME_None,RF_Transient);
+        Bounce->SetMobility(EComponentMobility::Movable);
+        Bounce->SetupAttachment(Person,FName(TEXT("Head")));
+        Bounce->SetRelativeLocation(FVector(-17.,34.,18.));
+        Bounce->SetLightingChannels(false,false,true);
+        Bounce->SetCastShadows(false);
+        Bounce->SetIntensityUnits(ELightUnits::Candelas);
+        Bounce->SetLightColor(FLinearColor(1.f,.944f,.874f),false);
+        Bounce->SetIntensity(.013f);
+        Bounce->SetAttenuationRadius(60.f);
+        Bounce->SetSourceRadius(8.f);
+        Bounce->SetVolumetricScatteringIntensity(0.f);
+        Bounce->RegisterComponent();
+        FaceBounce=Bounce;
+    }
+    if(Near)Rig.Whole.Show(false);else Rig.Hands.Show(false);
+    auto& Model=Near?Rig.Hands:Rig.Whole;
+    bTravellerShown=Rig.Present(Model,Feet,Yaw,Speed,Delta,FloatPose,LandPose,Rain102);
+    if(ThamesEvents96::Active()&&bTravellerShown&&Rig.LoggedKey!=Model.MeshKey){
+        Rig.LoggedKey=Model.MeshKey;
+        THAMES_EVENT96(Display,TEXT("C102 live key=%08X mesh=%s joints=%d eye=%d tri=%d sex=%d"),Model.Last.Key(),*Model.Current[0],Model.Leader()->GetNumBones(),int(Near),Model.Triangles(),int(Look.Female()));
+    }
+    if(auto* Bounce=FaceBounce.Get())
+    {
+        if(Bounce->IsVisible()!=(!Near&&bTravellerShown))Bounce->SetVisibility(!Near&&bTravellerShown);
+        Bounce->SetIntensity(bMirror96?(Settings->Weather==5?.016f:.052f):(Settings->Weather==5?.00175f:Settings->Weather==4?.005f:.013f));
+    }
 }
 void FThamesLife::Update(double Delta,const FVector& Camera)
 {
@@ -1000,12 +1251,12 @@ void FThamesLife::Update(double Delta,const FVector& Camera)
     if(!Host.IsValid()||!bReady)return;
     SetWeather();
     FirstLight(Camera);
-    Passersby(float(Delta),Camera);
+    if(!bArchitectureOnly)Passersby(float(Delta),Camera);
     if(MPC.IsValid())
     {
         auto& D=ThamesAtmos::Conditions[Settings->Weather-1];
         FLinearColor State(float(Seconds),float(Settings->Weather),D.Dry,D.Windows);
-        FLinearColor Gait(GaitPhase,ActiveGait,0,0);
+        const FLinearColor Gait(0,0,0,0);
         // Ground water has its own time response. This is intentionally independent
         // from the fast sky switch so puddles survive until the pavement drains.
         const bool bShowers=Settings->Weather==5;
@@ -1033,7 +1284,9 @@ void FThamesLife::Update(double Delta,const FVector& Camera)
     }
     RefreshRiverMirror(Camera);
     RefreshShopReflection(Camera,Delta);
-    StepPopulation(Camera,float(Delta));
+    const auto Tube104=Metro104.Pin();
+    const FVector Centre104=Tube104&&Tube104->Ready&&Tube104->Active()&&Tube104->Below?Tube104->Eye:(bVisitor?Visitor:Camera);
+    StepPopulation(Centre104,float(Delta));
     StepLights(Camera);
     UpdateRain();
 }
@@ -1053,6 +1306,12 @@ void FThamesLife::Close()
     Displays.Reset();PlateTarget.Reset();
     if(FaceBounce.IsValid())FaceBounce->DestroyComponent();
     if(Avatar.IsValid())Avatar->DestroyComponent();
+    if(bClassic103&&Rig.Body.IsValid())Rig.Body->DestroyComponent();
+    Rig.Release();
+    Rig.Bike.Hide(true);
+    Rig=FThamesRig{};
+
+    WardrobeTicket.Reset();
     bReady=false;
     if(bCheckMotion)UE_LOG(LogTemp,Display,TEXT("THAMES_MOTION samples=%lld largest_step_cm=%.2f track=%d time=%.3f"),SamplesChecked,MaximumMove,MaximumId,Seconds);
     if(bTrafficDebug)UE_LOG(LogTemp,Display,TEXT("THAMES_PRIORITY yields=%d following=%d contacts=%d failed=%d min_cm=%.1f headway_cm=%.1f stationary_s=%.3f"),YieldCount,FollowingEvents,VehicleBlocks,InsideVehicle,NearestCar,MinimumSpacing,StoppedTime);
@@ -1061,6 +1320,10 @@ void FThamesLife::Close()
             TrafficSamples,GreenCarSum/TrafficSamples,ActiveCarSum/TrafficSamples,ActiveFootSum/TrafficSamples,TrafficSwitches);
     Drivers.Reset();DriverByRoot.Reset();Crossers.Reset();
     WalkLanes.Empty();Walkers.Empty();WalkGrid.Empty();NearbyLanes.Empty();Footfalls.Empty();
+    bResident104=false;
+    Habitat104.Reset();
+    if(Quarter104){Quarter104->Close();Quarter104.Reset();}
+    CloseStreet95();
     Companies.Reset();Lamps.Reset();Keys.Empty();Clips.Reset();Tracks.Reset();Deflection.Reset();
 }
 

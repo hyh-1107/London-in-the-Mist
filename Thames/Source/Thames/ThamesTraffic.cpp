@@ -58,6 +58,7 @@ bool FThamesLife::OpenDrivers()
 }
 bool FThamesLife::VehicleOverlap(const FVector& Q,const FVector& From,double Shoulder) const
 {
+    if(bStreet95&&Traffic95(Q,From,Shoulder))return true;
     for(const FDriver& D:Drivers)
     {
         if(D.bSilent||!WithinGreen(Tracks[D.Root].GetLocation()))continue;

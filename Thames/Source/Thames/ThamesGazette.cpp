@@ -8,6 +8,8 @@
 #include "GameFramework/PlayerController.h"
 #include "Misc/ConfigCacheIni.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
 #include "Widgets/Input/SEditableText.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SDPIScaler.h"
@@ -38,6 +40,13 @@ namespace ThamesJournal
         if(URL.Len()>540||URL.Contains(TEXT("\\"))||URL.Contains(TEXT("\""))||URL.Contains(TEXT(" ")))return false;
         for(auto Char:URL)if(Char<32||Char>126)return false;
         if(URL.StartsWith(TEXT("https://www.google.com/maps/search/?api=1&query=")))return true;
+        if(URL==TEXT("https://bbm.org.uk/the-monument/the-project/monument-site/"))return true;
+#include "ThamesParadeLinks.inl"
+#include "ThamesDistrictLinks.inl"
+#include "ThamesBanksLinks98.inl"
+#include "ThamesNorthLinks101.inl"
+#include "ThamesOrangeLinks103.inl"
+        if(URL==TEXT("https://artuk.org/discover/artworks/jubilee-oracle-311446"))return true;
         for(auto H:Hosts)if(URL.StartsWith(FString(TEXT("https://"))+H+TEXT("/")))return true;
         return false;
     }
@@ -47,7 +56,7 @@ void AThamesWalker::LoadJournal()
 {
     if(bJournalRead)return;
     bJournalRead=true;
-    if(bBatch)return;
+    if(Ephemeral96())return;
     GConfig->GetBool(ThamesJournal::Section,TEXT("Mini"),UI.bMini,GGameUserSettingsIni);
     auto Load=[&](const TCHAR* Tag,TArray<int32>& Out)
     {
@@ -57,14 +66,14 @@ void AThamesWalker::LoadJournal()
         for(const auto& ID:Ids)
         {
             int32 N=FCString::Atoi(*ID);
-            if(ID.IsNumeric()&&N>=0&&N<ThamesLocalGuide::Total(Life.Shops.Num()))Out.AddUnique(N);
+            if(ID.IsNumeric()&&N>=0&&N<ThamesLocalGuide::Total(Life.Shops.Num(),UI.bReach))Out.AddUnique(N);
         }
     };
     Load(TEXT("Stars"),UI.Stars);Load(TEXT("History"),UI.History);
 }
 void AThamesWalker::StoreJournal()
 {
-    if(bBatch)return;
+    if(Ephemeral96())return;
     auto Save=[&](const TCHAR* Tag,const TArray<int32>& List)
     {
         const FString Data=FString::JoinBy(List,TEXT(","),[](int I){return FString::FromInt(I);});
@@ -77,8 +86,20 @@ void AThamesWalker::StoreJournal()
 
 FVector AThamesWalker::Where(int32 ID)const
 {
+    if(UI.bReach)
+    {
+        // Label the attraction itself. StandingPlace remains a separate,
+        // verified public viewpoint and must not be moved into the building.
+        if(ID==2)return FVector(-5700.,10200.,513.);
+        if(ID==5)return FVector(-35900.,-23000.,981.);
+    }
     if(const auto* Extra=ThamesLocalGuide::Find(ID))
     {
+        if(ID>=ThamesLocalGuide::GalleryCount)
+        {
+            const auto& Pin=ThamesLocalGuide::Centres[ID-ThamesLocalGuide::GalleryCount];
+            return FVector(Pin.N*100.,Pin.E*100.,Extra->Height*100.);
+        }
         const int Index=ID-ThamesLocalGuide::First;
         if(Index<UE_ARRAY_COUNT(ThamesStreets::Marks))
         {
@@ -118,7 +139,7 @@ void AThamesWalker::IndexPlaces()
     const FString Q=ThamesJournal::Fold(UI.Query);
     if(UI.Category==5)UI.Search=UI.Stars;
     else if(UI.Category==6)UI.Search=UI.History;
-    else for(int I=0;I<ThamesLocalGuide::Total(Life.Shops.Num());I++)
+    else for(int I=0;I<ThamesLocalGuide::Total(Life.Shops.Num(),UI.bReach);I++)
     {
         if(UI.Category&&UI.Category!=KindOfPlace(I))continue;
         if(!Q.IsEmpty())
@@ -155,7 +176,7 @@ void AThamesWalker::IndexPlaces()
     {
         UI.Search.StableSort([this](int A,int B)
         {
-            return FVector::DistSquared2D(Feet,Where(A))<FVector::DistSquared2D(Feet,Where(B));
+            return FVector::DistSquared2D(MapPosition(),Where(A))<FVector::DistSquared2D(MapPosition(),Where(B));
         });
     }
     // A text search can include a neighbourhood outside the current view.
@@ -166,7 +187,7 @@ void AThamesWalker::IndexPlaces()
         for(int32 I:UI.Search)Results+=ThamesPlan::Screen(Where(I));
         const FVector2D Ext=Results.GetSize()+FVector2D(45.,45.);
         const double K=FMath::Min((UI.Size.X-688.)/Ext.X,(UI.Size.Y-219.)/Ext.Y);
-        UI.Zoom=FMath::Clamp(K/UI.Scale,1.,UI.Search.Num()==1?6.2:4.8);
+        UI.bFitReach=false;UI.Zoom=FMath::Clamp(K/UI.Scale,UI.MinZoom(),UI.Search.Num()==1?6.2:4.8);
         UI.Centre=Results.GetCenter()-FVector2D(228.,8.)/(UI.Zoom*UI.Scale);
         UI.Bounds();
     }
@@ -174,14 +195,15 @@ void AThamesWalker::IndexPlaces()
 void AThamesWalker::FocusPlace(int32 ID,bool Zoom)
 {
     using namespace ThamesPlan;
-    if(ID<0||ID>=ThamesLocalGuide::Total(Life.Shops.Num()))return;
+    if(ID<0||ID>=ThamesLocalGuide::Total(Life.Shops.Num(),UI.bReach))return;
     UI.Selected=ID;UI.bCollapsed=false;
     const int32 Pos=UI.Search.Find(ID);if(Pos>=0)UI.Row=Pos;
     UI.Start=FMath::Max(0,FMath::Min(UI.Row,UI.Search.Num()-7));
     if(ID<Count)Spot=ID;
     if(Zoom)
     {
-        UI.Zoom=ID>=44?12.45:ID>=Count?8.2:2.65;
+        UI.bFitReach=false;
+        UI.Zoom=ID>=ThamesLocalGuide::GalleryCount?2.7:ID>=44?12.45:ID>=Count?8.2:2.65;
         UI.Centre=ThamesPlan::Screen(Where(ID))-FVector2D(174./(UI.Zoom*UI.Scale),0.);
         UI.Bounds();
     }
@@ -192,8 +214,13 @@ void AThamesWalker::FocusPlace(int32 ID,bool Zoom)
 void AThamesWalker::GoToLocation(APlayerController* PC,int32 ID)
 {
     using namespace ThamesPlan;
-    if(ID<0||ID>=ThamesLocalGuide::Total(Life.Shops.Num()))return;
+    if(ID<0||ID>=ThamesLocalGuide::Total(Life.Shops.Num(),UI.bReach))return;
     UI.bFromSetup=false;ShowPlan(PC,false);
+    if(UI.bTitle&&!Options.bClassic103&&!Options.Profile102.bPresent){
+        BeginFitting102(PC,true);
+        Folio102.PendingCode=ID;
+        return;
+    }
     if(UI.bTitle)Welcome(PC,false);
     if(Riding())Leave(true);
     StopJump();
@@ -282,18 +309,20 @@ void AThamesWalker::GuideAction(APlayerController* PC,int32 Code)
     if(!bAtlas||!Code)return;
     if(Code!=ThamesUI::Find)CloseQuery(PC);
     V.bDrag=V.bPanned=false;
-    if(Code>=Pin&&Code<Pin+ThamesLocalGuide::Total(Life.Shops.Num()))
+    if(Code>=Pin&&Code<Pin+ThamesLocalGuide::Total(Life.Shops.Num(),UI.bReach))
     {
         FocusPlace(Code-Pin,true);return;
     }
-    if(Code>=List&&Code<List+ThamesLocalGuide::Total(Life.Shops.Num()))
+    if(Code>=List&&Code<List+ThamesLocalGuide::Total(Life.Shops.Num(),UI.bReach))
     {
         FocusPlace(Code-List,true);return;
     }
     auto Results=[this](int K)
     {
         UI.Query.Reset();UI.Selected=INDEX_NONE;UI.Category=K;UI.bCollapsed=false;
-        UI.Zoom=1.11;UI.Centre=FVector2D(363.,405.);UI.Bounds();IndexPlaces();
+        if(UI.bReach&&K<2)UI.Overview();
+        else{UI.bFitReach=false;UI.Zoom=1.11;UI.Centre=FVector2D(363.,405.);UI.Bounds();}
+        IndexPlaces();
     };
     if(Code>=ThamesUI::Category&&Code<=ThamesUI::Category+6){Results(Code-ThamesUI::Category);return;}
     switch(Code)
@@ -302,11 +331,12 @@ void AThamesWalker::GuideAction(APlayerController* PC,int32 Code)
         case ThamesUI::Find:OpenQuery(PC);break;
         case Clear:Results(0);break;
         case All:case ResetMap:
-            V.Zoom=1.04;V.Centre=FVector2D(450.,405.);V.Bounds();break;
+            if(V.bReach){V.bCollapsed=true;V.Query.Reset();V.Category=0;V.Selected=INDEX_NONE;IndexPlaces();}
+            V.Overview();break;
         case ZoomIn:V.ZoomTo(V.Zoom*1.45,V.Size*.5);break;
         case ZoomOut:V.ZoomTo(V.Zoom/1.45,V.Size*.5);break;
         case Locate:
-            V.Zoom=4.45;V.Centre=ThamesPlan::Screen(Feet);V.Bounds();V.bCollapsed=true;break;
+            V.bFitReach=false;V.Zoom=4.45;V.Centre=ThamesPlan::Screen(MapPosition());V.Bounds();V.bCollapsed=true;break;
         case Go:GoToLocation(PC,V.Selected);break;
         case ThamesUI::Select:
             if(!V.Search.IsEmpty())FocusPlace(V.Search[0],true);break;
@@ -332,7 +362,7 @@ void AThamesWalker::GuideAction(APlayerController* PC,int32 Code)
         {
             const int32 J=V.Selected-ThamesPlan::Count;
             FString Address;
-            if(Life.Shops.IsValidIndex(J))
+            if(V.Selected<ThamesLocalGuide::First&&Life.Shops.IsValidIndex(J))
             {
                 const auto& Entry=Life.Shops[J];
                 Address=Code==OpenMap?Entry.MapURL:Entry.Website;
@@ -350,6 +380,13 @@ void AThamesWalker::GuideAction(APlayerController* PC,int32 Code)
             }
             const bool Valid=ThamesJournal::External(Address);
             UE_LOG(LogTemp,Display,TEXT("THAMES_LINK place=%d action=%d verified=%d test=%d"),V.Selected,Code,int(Valid),int(bBatch));
+            if(bBatch&&bRehearsal&&FParse::Param(FCommandLine::Get(),TEXT("THVisitAudit")))
+            {
+                // Validate the exact resolved destination. Automated sessions never launch a browser.
+                const FString Stamp=FString::Printf(TEXT("%d\t%d\t%d\t%s\n"),V.Selected,Code,int(Valid),*Address);
+                if(!FFileHelper::SaveStringToFile(Stamp,*(RecordPath/TEXT("places.tsv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
+                    &IFileManager::Get(),FILEWRITE_Append)){FinishTest(false);return;}
+            }
             if(!bBatch&&Valid)
             {
                 FString Issue;
@@ -425,7 +462,7 @@ void AThamesWalker::MapKeys(APlayerController* PC)
     {
         const FVector2D Motion=P-V.StartDrag;
         if(Motion.Size()>4)V.bPanned=true;
-        if(V.bPanned){V.Centre=V.Anchor-Motion/(V.Scale*V.Zoom);V.Bounds();}
+        if(V.bPanned){V.bFitReach=false;V.Centre=V.Anchor-Motion/(V.Scale*V.Zoom);V.Bounds();}
     }
     if(V.bPointerDown&&(PC->WasInputKeyJustReleased(EKeys::LeftMouseButton)||!PC->IsInputKeyDown(EKeys::LeftMouseButton)))
     {

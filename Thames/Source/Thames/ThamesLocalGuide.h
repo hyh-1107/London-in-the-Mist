@@ -18,10 +18,12 @@ namespace ThamesLocalGuide
         double East,North,Height,Yaw,Pitch;
         FVector Feet() const {return FVector(100.*North,100.*East,100.*Height);}
     };
+    // Append only. IDs 0..63 are present in 1.0 saves, 64..69 in subsequent
+    // green builds. Keep the existing IDs, including player bookmarks, stable.
     inline constexpr FEntry Landings[]={
-        {TEXT("伦敦眼码头"),TEXT("London Eye Pier"),TEXT("游船 · 登船口"),TEXT("The Queen’s Walk, South Bank"),TEXT("面向跳板按 E 登船，再按 E 出发。可在上层甲板走动，按 B 返回码头。"),TEXT("Waterloo Pier River Cruises 船票 泰晤士河 泰晤士游船 轮渡 登船"),
+        {TEXT("伦敦眼码头"),TEXT("London Eye Pier"),TEXT("码头 · 河岸观景"),TEXT("The Queen’s Walk, South Bank"),TEXT("游船靠岸时在登船板前按 E 上船。上层甲板按 E 走短线，或按 Shift + E 巡游七桥。"),TEXT("Waterloo Pier River Cruises 船票 泰晤士河 泰晤士游船 轮渡 登船"),
             TEXT("London%20Eye%20Waterloo%20Pier"),TEXT("https://www.cityexperiences.com/london/city-cruises/london-eye-pier/"),1,48.50446,-50.9469,2.66,-84.018,-6},
-        {TEXT("银禧花园"),TEXT("Jubilee Gardens"),TEXT("公园 · 步道"),TEXT("Belvedere Road, South Bank"),TEXT("从河边的花园入口沿石边小径散步，也可以直接走上草坡。"),TEXT("朱比利花园 金禧花园 城市公园 南岸 草坪 花园"),
+        {TEXT("银禧花园"),TEXT("Jubilee Gardens"),TEXT("公园 · 步道"),TEXT("Belvedere Road, South Bank"),TEXT("从河边入口走进花园，沿石边小径穿过花丛与草坡。走到岔路向北转，可以近看老树的根脚。"),TEXT("朱比利花园 金禧花园 禧年花园 城市公园 南岸 草坪 花坛 花境 花园"),
             TEXT("Jubilee%20Gardens%20London%20Eye"),TEXT("https://jubileegardens.org.uk/visiting-jubilee-gardens/"),1,148.008,10.739,5.135,94.97,-2.61},
         {TEXT("南岸旋转木马"),TEXT("Golden Carousel"),TEXT("游乐设施 · 外观"),TEXT("The Queen’s Walk, South Bank"),TEXT("临河的传统旋转木马。可以走近看彩绘和雕花，游戏中暂未开放乘坐。"),TEXT("悬览木马 旋转木馬 马车 旋转木马 女王步道 South Bank"),
             TEXT("Golden%20Carousel%20Queens%20Walk%20London%20Eye"),TEXT("https://southbank.london/see-and-do/queens-walk"),1,159.08589,117.44793,5.134,92.89,3.94},
@@ -82,17 +84,64 @@ namespace ThamesLocalGuide
         {TEXT("亨格福德铁路桥"),TEXT("Hungerford Railway Bridge"),TEXT("建筑 · 桥面观景"),TEXT("Golden Jubilee Bridges / Charing Cross"),TEXT("站在靠伦敦眼一侧的金禧人行桥上，可以近看铁路桥的红砖墩、石拱和铆接钢梁。转身能看到泰晤士河。"),TEXT("HungerfordPier 铁路桥 红砖墩 金禧桥 亨格福德 铁轨 火车 拱券"),
             TEXT("Hungerford%20Bridge%20London"),TEXT("https://historicengland.org.uk/images-books/photos/item/EHC01/314/45/23"),1,-71.32271,289.07122,11.847,40.18249,3.78701},
         {TEXT("巴泽尔杰特纪念碑"),TEXT("Sir Joseph Bazalgette Memorial"),TEXT("纪念碑 · 维多利亚堤岸"),TEXT("Victoria Embankment, SW1"),TEXT("白色石雕中间的青铜半身像纪念主持伦敦主要排水工程和堤岸建设的工程师。碑面朝向步道，背后就是河面。"),TEXT("Bazalgette 铜像 堤墙 下水道 排水 工程师 巴扎尔杰特 Victoria Quay"),
-            TEXT("Sir%20Joseph%20Bazalgette%20Memorial%20London"),TEXT("https://historicengland.org.uk/listing/the-list/list-entry/1357347"),1,-81.44071,277.00929,5.135,111.1427,0.48596}
+            TEXT("Sir%20Joseph%20Bazalgette%20Memorial%20London"),TEXT("https://historicengland.org.uk/listing/the-list/list-entry/1357347"),1,-81.44071,277.00929,5.135,111.1427,0.48596},
+        {TEXT("不列颠空战纪念碑"),TEXT("Battle of Britain Monument"),TEXT("纪念碑 · 河滨步道"),TEXT("Victoria Embankment, SW1"),TEXT("两段石墙之间留有一道窄口。穿过去就是泰晤士河，沿墙慢走可看到飞行员和地勤人员的浮雕。"),TEXT("英国空战 英伦空战 空战墙 二战 飞行员 Battle of Britain Monument"),
+            TEXT("Battle%20of%20Britain%20Monument%20Victoria%20Embankment"),TEXT("https://bbm.org.uk/the-monument/the-project/monument-site/"),1,-158.23643,-107.82721,5.174,97.0474,-3.6},
+        {TEXT("皇家空军纪念碑"),TEXT("Royal Air Force Memorial"),TEXT("纪念碑 · 白厅河阶"),TEXT("Whitehall Stairs, Victoria Embankment"),TEXT("先看石柱正面的徽饰，再抬头看金鹰和地球仪。沿堤岸向南步行约一百二十米，可到不列颠空战纪念碑。"),TEXT("RAF Royal Air Force 金鹰 白厅阶梯 英国皇家空军"),
+            TEXT("Royal%20Air%20Force%20Memorial%20Whitehall%20Stairs"),TEXT("https://historicengland.org.uk/listing/the-list/list-entry/1066171?section=overview"),1,-139.33339,9.26246,5.14,97.6031,22.0},
+        {TEXT("普利姆索尔纪念像"),TEXT("Samuel Plimsoll Memorial"),TEXT("雕像 · 维多利亚堤岸"),TEXT("Victoria Embankment Gardens, SW1"),TEXT("半身像的两边各有一座人物雕塑，身后是花园的铁栏杆。穿过步道向河面回望，可以看到对岸的伦敦眼。"),TEXT("萨缪尔 塞缪尔 普利姆索尔 普林索尔 水手 Samuel Plimsoll Statue"),
+            TEXT("Samuel%20Plimsoll%20Memorial%20Victoria%20Embankment"),TEXT("https://historicengland.org.uk/listing/heritage-gateway/results/record/0d636742-8028-4a8c-8b7c-e1f9aaf2d338/1492615"),1,-144.42846,155.18502,5.14,-80.2597,10.0},
+        {TEXT("银禧神谕雕塑"),TEXT("Jubilee Oracle"),TEXT("雕塑 · 河滨步道"),TEXT("The Queen’s Walk, South Bank"),TEXT("两片青铜外壳在中央分开，正面凹向内侧。绕到河边，从另一面看圆孔与花园树影。"),TEXT("神谕 禧年花园 银禧花园 青铜雕塑 Alexander 1980 Oracle"),
+            TEXT("Jubilee%20Oracle%20South%20Bank"),TEXT("https://artuk.org/discover/artworks/jubilee-oracle-311446"),1,137.93,37.35,5.154,-153.884,-7.6},
+        {TEXT("银禧花园历史牌"),TEXT("The History of the Gardens"),TEXT("公园 · 导览"),TEXT("Jubilee Gardens, South Bank"),TEXT("朝草坡上的深绿色展板走近，可以看到英国节、银禧庆典与花园改造的三个年份。沿原路向北返回花丛旁的岔口。"),TEXT("禧年花园 历史 介绍 展板 公园 导览牌 GardenHistory Belvedere"),
+            TEXT("Jubilee%20Gardens%20London%20Eye"),TEXT("https://jubileegardens.org.uk/history/"),1,164.04,-25.277,5.154,-138.005,-3.2},
+        {TEXT("银禧步道指路牌"),TEXT("Jubilee Walkway"),TEXT("步道 · 路标"),TEXT("Jubilee Gardens, South Bank"),TEXT("花园北侧的指路牌。朝南可以走到银禧神谕雕塑，再沿河散步到伦敦眼。向北是通往金禧桥的步道。"),TEXT("步道 指示牌 路牌 指路牌 导向牌 北入口 JubileeWayfinder"),
+            TEXT("Jubilee%20Gardens%20South%20Bank"),TEXT("https://jubileegardens.org.uk/visiting-jubilee-gardens/"),1,155.821,96.79,5.154,-69.6182,11.6},
+        {TEXT("郡政厅北翼入口"),TEXT("County Hall · North Wing"),TEXT("历史建筑 · 河岸步道"),TEXT("The Queen’s Walk, South Bank"),TEXT("从伦敦眼沿河走向威斯敏斯特桥，留意酒红色雨篷和楼上的铸铁小阳台。可登上台阶，门厅暂不开放。"),TEXT("郡政厅北门 伦敦郡政厅 北翼 门廊 雨篷 北侧入口 CountyHallNorth Knott"),
+            TEXT("County%20Hall%20The%20Queen%27s%20Walk%20London"),TEXT("https://historicengland.org.uk/listing/the-list/list-entry/1358192"),1,114.89248,-126.03212,5.154,100.17045,7.08}
     };
     inline constexpr int32 First=32;
     inline constexpr int32 GalleryCount=First+UE_ARRAY_COUNT(Landings);
+    inline constexpr FEntry Riverside[]={
+#include "ThamesReachStops.inl"
+#include "ThamesParadeStops.inl"
+#include "ThamesDistrictStops.inl"
+#include "ThamesBanksStops98.inl"
+#include "ThamesNorthStops101.inl"
+#include "ThamesOrangeStops103.inl"
+    };
+    struct FRegionalMarker {double E,N;};
+    inline constexpr FRegionalMarker Centres[]={
+#include "ThamesReachPins.inl"
+#include "ThamesParadePins.inl"
+#include "ThamesDistrictPins.inl"
+#include "ThamesBanksPins98.inl"
+#include "ThamesNorthPins101.inl"
+#include "ThamesOrangePins103.inl"
+    };
+    inline constexpr int32 NewCount=GalleryCount+UE_ARRAY_COUNT(Riverside);
+    inline constexpr int32 FirstParade=95;
+#include "ThamesDistrictCount.inl"
+#include "ThamesBanksCount98.inl"
+#include "ThamesNorthCount101.inl"
+#include "ThamesOrangeCount103.inl"
+    static_assert(GalleryCount==71&&NewCount==FirstParade+18+DistrictCount+BanksCount+NorthCount+OrangeCount&&NewCount<=512&&UE_ARRAY_COUNT(Centres)==UE_ARRAY_COUNT(Riverside));
     static_assert(ThamesPlan::Count+20==First);
-    inline int32 Total(int32 Shops)
+    inline int32 Total(int32 Shops,bool bReach=false)
     {
-        return Shops==20?GalleryCount:ThamesPlan::Count+Shops;
+        // The twenty original doors use map IDs 12..31. New doors must never mask old landmarks.
+        if(Shops<20)return ThamesPlan::Count+Shops;
+        if(!bReach)return GalleryCount;
+        constexpr int32 Existing=NewCount-OrangeCount;
+        if(Shops>=38+DistrictRooms+BanksRooms+NorthRooms+OrangeRooms)return NewCount;
+        if(Shops>=38+DistrictRooms+BanksRooms+NorthRooms)return Existing;
+        if(Shops>=38+DistrictRooms+BanksRooms)return Existing-NorthCount;
+        if(Shops>=38+DistrictRooms)return Existing-NorthCount-BanksCount;
+        return FirstParade+FMath::Clamp(Shops-20,0,18+DistrictRooms);
     }
     inline const FEntry* Find(int32 Index)
     {
+        if(Index>=GalleryCount&&Index<NewCount)return Riverside+(Index-GalleryCount);
         return Index>=First&&Index<GalleryCount?Landings+(Index-First):nullptr;
     }
 }

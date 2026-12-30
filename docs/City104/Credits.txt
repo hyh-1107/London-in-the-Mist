@@ -1,0 +1,78 @@
+﻿雾岸伦敦    LONDON IN THE MIST    /    CREDITS
+
+Unreal® Engine
+London in the Mist uses Unreal® Engine. Unreal® is a trademark or registered trademark of Epic Games, Inc. in the United States of America and elsewhere.
+Unreal® Engine, Copyright 1998 – 2026, Epic Games, Inc. All rights reserved.
+
+NVIDIA RTX™    /    NVIDIA DLSS    /    NVIDIA Reflex
+This application uses the NVIDIA DLSS and NGX SDKs and NVIDIA Streamline. NVIDIA, the NVIDIA logo, NVIDIA RTX, DLSS and Reflex are trademarks and/or registered trademarks of NVIDIA Corporation in the United States and other countries.
+See NVIDIA_RTX_SDK_LICENSE.txt.
+
+© OpenStreetMap contributors
+https://www.openstreetmap.org/copyright
+Data made available under the Open Database License (ODbL) 1.0.
+https://opendatacommons.org/licenses/odbl/1-0/
+London data extract by Geofabrik, https://download.geofabrik.de/europe/united-kingdom/england/greater-london.html
+
+© Environment Agency copyright and/or database right 2018, 2020, 2022. All rights reserved.
+Contains public sector information licensed under the Open Government Licence v3.0.
+https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+National LIDAR Programme and 2022 composite DSM and DTM. TQ2575, TQ2580, TQ3075, TQ3080.
+
+Characters  ·  Mint, Everyday People (CC0)
+https://mint.gg/free-3d-models/collection/everyday-people/realistic
+Title lettering is rasterized artwork. The UnifrakturMaguntia licence is included as OFL.txt.
+Environmental recordings  ·  BigSoundBank CC0
+Instrument samples  ·  Versilian Studios VSCO 2 Community Edition
+https://versilian-studios.com/vsco-community/
+Materials and skies  ·  Poly Haven, CC0
+https://polyhaven.com/license
+| [Asphalt 02](https://polyhaven.com/a/asphalt_02) | Rob Tuytel |
+| [Bark Platanus](https://polyhaven.com/a/bark_platanus) | Dimitrios Savva |
+| [Belfast Sunset (Pure Sky)](https://polyhaven.com/a/belfast_sunset_puresky) | Greg Zaal / Dimitrios Savva / Jarod Guest |
+| [Brown Brick 02](https://polyhaven.com/a/brown_brick_02) | Rob Tuytel |
+| [Cobblestone Floor 03](https://polyhaven.com/a/cobblestone_floor_03) | Rob Tuytel |
+| [Concrete Moss](https://polyhaven.com/a/concrete_moss) | Rob Tuytel |
+| [Concrete Pavement 02](https://polyhaven.com/a/concrete_pavement_02) | Charlotte Baglioni |
+| [Grass Ground](https://polyhaven.com/a/grass_ground) | Charlotte Baglioni |
+| [Kloofendal 43d Clear (Pure Sky)](https://polyhaven.com/a/kloofendal_43d_clear_puresky) | Greg Zaal |
+| [Kloofendal Misty Morning (Pure Sky)](https://polyhaven.com/a/kloofendal_misty_morning_puresky) | Greg Zaal |
+| [Kloofendal Overcast (Pure Sky)](https://polyhaven.com/a/kloofendal_overcast_puresky) | Greg Zaal |
+| [Kloppenheim 07 (Pure Sky)](https://polyhaven.com/a/kloppenheim_07_puresky) | Greg Zaal / Jarod Guest |
+| [Large Sandstone Blocks 01](https://polyhaven.com/a/large_sandstone_blocks_01) | Rob Tuytel |
+| [Overcast Soil (Pure Sky)](https://polyhaven.com/a/overcast_soil_puresky) | Jarod Guest / Sergej Majboroda |
+| [Red Bricks 04](https://polyhaven.com/a/red_bricks_04) | Rob Tuytel |
+| [Sandstone Blocks 05](https://polyhaven.com/a/sandstone_blocks_05) | Rob Tuytel |
+| [White Sandstone Blocks 02](https://polyhaven.com/a/white_sandstone_blocks_02) | Rob Tuytel |
+
+This independent recreation is not affiliated with the businesses or public institutions shown.
+商号及地标用于呈现场景。地图和天气为艺术重建，地点信息仅供游戏内参考。
+
+CITY 104    /    PEOPLE, PHOTOGRAPHS AND MAPS
+
+Profiles and clothing are original game adaptations. Base data use MakeHuman
+system assets and MPFB 2 data (CC0). The MPFB authoring software is not included.
+https://static.makehumancommunity.org/assets/assetpacks/
+https://github.com/makehumancommunity/mpfb2/blob/30c159e4632ce72a6c0c6ec9650987cf432608cc/LICENSE.md
+
+The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
+Motion capture conversion information: https://github.com/una-dinosauria/cmu-mocap
+Original authoring datasets and third-party tools are not distributed here.
+
+Photographs: Wikimedia Commons contributors. Individual author, source, licence
+and image links for all 92 photographs are provided in
+../Game/Thames/Content/Atlas100/Photographs104.html and on the in-game source pages.
+Images have been resized for display. Each retains its own licence, including
+the stated ShareAlike terms where applicable. No endorsement is implied.
+Contains OS data © Crown copyright and database right 2026.
+Contains public sector information licensed under the Open Government Licence v3.0.
+
+London in the Mist is an independent game. City 104 is provided for personal
+play as a finished game. Unreal Engine and other third-party components are
+included solely as integrated parts of the product. No separate rights to the
+engine are granted. To the extent permitted by applicable law, Epic Games and
+its affiliates disclaim all representations, warranties, conditions, liabilities
+and obligations related to the Unreal Engine software. This does not limit
+rights in third-party materials granted under their respective licences.
+
+https://github.com/hyh-1107/London-in-the-Mist

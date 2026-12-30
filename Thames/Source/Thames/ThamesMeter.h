@@ -19,6 +19,7 @@ struct FThamesMeter
     double Local=0,Budget=0,Shared=0,Physical=0,CPUCommitted=0,Tex=0,NonTex=0,Pool=0,Over=0;
     double FreeCommit=0,FreeRAM=0;
     int32 Cells=0,Shown=0,Wanting=0;
+    int32 HlodLoaded=0,HlodShown=0;
     int32 RenderWidth=0,RenderHeight=0,OutputWidth=0,OutputHeight=0;
     // Short live readouts are separate from the raw log and its full-run aggregation.
     struct FDiagramTick { float Interval; int32 Count; };

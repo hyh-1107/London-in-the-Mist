@@ -37,7 +37,7 @@ FString AThamesWalker::RidePrompt() const
         return FString::Printf(TEXT("伦敦眼   %.0f 米     %d×    空格  调速    E  返回站台"),Height,FMath::RoundToInt(Life.WheelRate));
     }
     if(!Life.bSailing)
-        return Life.bArrived?TEXT("游船已靠岸     E  下船"):TEXT("上层甲板     E  开船    B  下船    WASD  走动");
+        return Life.bArrived?TEXT("游船已靠岸     E  下船"):TEXT("上层甲板    E  短线    Shift + E  七桥巡游    B  下船");
     if(Life.UnderWay<=0.)return TEXT("正在解缆     ·     即将离岸");
     if(Life.UnderWay>=Life.CourseLength)return TEXT("正在靠岸     ·     等候登船板落下");
     return FString::Printf(TEXT("泰晤士河   %.0f%%    %d×    空格  调速    B  返回码头"),
@@ -57,6 +57,13 @@ void AThamesWalker::VisitStop(bool bWheel)
     }
     else
     {
+        if(!Life.bAlongside)
+        {
+            // Keep the public landing accessible even in a build without a launch.
+            Look=FRotator(-6.,-84.018,0.);
+            Preload(FVector(-5094.69,4850.446,266.),true);
+            return;
+        }
         if(Life.bSailing)Life.FinishCrossing();
         const FVector Right=Life.LaunchOrigin.GetUnitAxis(EAxis::Y);
         Look=(-Right).Rotation();Look.Pitch=-6.;
@@ -70,6 +77,7 @@ FVector AThamesWalker::CabinCentre() const
 void AThamesWalker::Board(EVisit Choice)
 {
     if(Choice==EVisit::Shore||Riding())return;
+    if(Choice==EVisit::Launch&&!Life.bAlongside)return;
     if(Choice==EVisit::Eye&&Life.Pods.IsEmpty())return;
     PierReturn=Feet;PierLook=Look;
     AboardMode=Choice;RideRate=0;
@@ -132,9 +140,10 @@ void AThamesWalker::Leave(bool bBack)
 void AThamesWalker::RideSpeed()
 {
     if(AboardMode==EVisit::Lift||Life.bFrozen||(AboardMode==EVisit::Launch&&!Life.bSailing))return;
-    RideRate=(RideRate+1)%3;
+    const bool Seven=AboardMode==EVisit::Launch&&Life.bSevenSpans103;
+    RideRate=(RideRate+1)%(Seven?5:3);
     if(AboardMode==EVisit::Eye)Life.WheelRate=RideRate==0?1.:(RideRate==1?12.:30.);
-    else Life.SeaRate=RideRate==0?1.:(RideRate==1?2.:4.);
+    else Life.SeaRate=double(1<<RideRate);
 }
 
 void AThamesWalker::RideStep(float Delta)

@@ -1,5 +1,9 @@
 #include "ThamesWalker.h"
-#include "ThamesInk.h"
+#include "ThamesMetro.h"
+#include "ThamesJourney100.h"
+#include "ThamesPress100.h"
+#include "ThamesBikeDash99.h"
+#include "ThamesStreetDial102.h"
 #include "Engine/Texture2D.h"
 #include "Engine/Engine.h"
 #include "Engine/Canvas.h"
@@ -19,72 +23,20 @@ void AThamesHUD::DrawHUD()
     const float S=FMath::Min(W/1650.f,H/985.f);
     if(S<=0)return;
     const float U=W/S,V=H/S;
-    UFont* Font=GEngine->GetLargeFont();
-    UFont* SmallFont=GEngine->GetMediumFont();
-    const FLinearColor Milk(.914f,.909f,.846f,1),Muted(.504f,.58f,.59f,1),Tin(.242f,.314f,.326f,1);
-    const FLinearColor Brass(.89f,.575f,.237f,1),Aqua(.37f,.757f,.709f,1),Base(.009f,.018f,.025f,.954f);
     auto Box=[&](float X,float Y,float A,float B,FLinearColor C){DrawRect(C,X*S,Y*S,A*S,B*S);};
-    auto Rule=[&](float X,float Y,float X1,float Y1,FLinearColor C,float Width=1.f){DrawLine(X*S,Y*S,X1*S,Y1*S,C,FMath::Max(.84f,Width*S));};
-    auto Type=[&](FString Text,float X,float Y,float Size,FLinearColor Colour,bool Right=false)
-    {
-        UFont* F=Size<18?SmallFont:Font;
-        float T=0,A=0;GetTextSize(TEXT("Westminster 1972"),T,A,F);
-        const float Mult=Size*S/FMath::Max(A,.1f);
-        if(Right)GetTextSize(Text,T,A,F,Mult);
-        DrawText(Text,Colour,X*S-(Right?T:0.f),Y*S,F,Mult,false);
-    };
-    auto Mark=[&](float X,float Y,float radius)
-    {
-        FVector2D Q(0,0);
-        for(int i=0;i<=48;i++)
-        {
-            const double A=i*UE_DOUBLE_TWO_PI/48.;
-            FVector2D T(X+radius*FMath::Cos(A),Y+radius*FMath::Sin(A));
-            if(i>0)Rule(Q.X,Q.Y,T.X,T.Y,Brass,1.45f);
-            if(i%3==0)Box(T.X-1.2f,T.Y-1.2f,2.4f,2.4f,Milk);
-            if(i%6==0)Rule(X,Y,T.X,T.Y,Tin);
-            Q=T;
-        }
-        Rule(X-radius*.46,Y+radius,X,Y,Brass,1.75);
-        Rule(X+radius*.46,Y+radius,X,Y,Brass,1.75);
-        Rule(X-radius*1.4,Y+radius+2,X+radius*1.4,Y+radius+2,Brass,1.25);
-    };
-    if(!P->bContent&&P->bBooted)
-    {
-        Box(0,0,U,V,Base);Type(P->Hint,94,84,31,Milk);return;
-    }
     if(!P->bContent||P->bWaiting)
     {
-        if(P->bContent&&P->InkMasks)
-        {
-            FThamesInk D(*this,*Canvas,P->UI,P->InkMasks);
-            const float CX=D.X*.5f,CY=D.Y*.5f;
-            D.Box(0,0,D.X,D.Y,0x0D1B23);
-            D.Veil(0x1B333C,.72f,D.Y,true);
-            DrawSkyline(D,CX-104,CY-88,1.08f);
-            DrawBrand(*P,D,CX-218,CY-44,.86f);
-            D.Print(TEXT("W E S T M I N S T E R      /      S O U T H   B A N K"),CX,CY+69,14,0xC9B08B,1);
-            D.Round(CX-188,CY+127,376,2,1,0x38505B);
-            double Drift=FMath::Sin(P->UI.Time*2.)*.5+.5;
-            D.Round(CX-188+Drift*300,CY+127,76,2,1,0xF1CB91);
-            D.Print(TEXT("Unreal Engine     /     NVIDIA RTX™     /     NVIDIA DLSS     /     NVIDIA Reflex"),CX,D.Y-48,13,0x9BAEB4,1,true);
-            D.Print(P->bTour?TEXT("正在准备导览"):TEXT("正在载入河岸街区"),CX,CY+172,17,0xCAD4D6,1);
-            return;
-        }
-        Box(0,0,U,V,FLinearColor(.0085f,.0165f,.024f,1));
-        float X=U*.5f-232,Y=V*.5f;
-        Mark(X+39,Y-6,32);
-        Type(TEXT("雾 岸 伦 敦"),X+110,Y-57,45,Milk);
-        Type(TEXT("L O N D O N    I N    T H E    M I S T"),X+112,Y+9,18,Brass);
-        Type(TEXT("NVIDIA RTX™    /    NVIDIA DLSS    /    NVIDIA Reflex"),X+49,Y+154,14,Muted);
-        Rule(X,Y+75,X+464,Y+75,Tin);
-        float T=FMath::Fmod(float(FPlatformTime::Seconds())*.46f,1.f);
-        Box(X+T*372,Y+74,92,2,Aqua);
-        Type(P->bTour?TEXT("载入步道和沿线街区"):TEXT("正在载入附近街区"),X,Y+101,18,Muted);
-        Type(TEXT("51°30' N      00°07' W"),X+464,Y+101,16,Muted,true);
+        FThamesInk D(*this,*Canvas,P->UI,P->InkMasks);
+        DrawLaunch100(*P,D);return;
+    }
+    if(P->Folio102.Open){FThamesInk D(*this,*Canvas,P->UI,P->InkMasks);P->PaintFolio102(D);return;}
+    if(P->FadeTime>0)Box(0,0,U,V,FLinearColor(.0085f,.0165f,.024f,FMath::Clamp(P->FadeTime/.43f,0.f,1.f)));
+    if(P->Pocket100.Visible)
+    {
+        FThamesInk PhoneUI(*this,*Canvas,P->UI,P->InkMasks);
+        P->PocketPaint100(PhoneUI);
         return;
     }
-    if(P->FadeTime>0)Box(0,0,U,V,FLinearColor(.0085f,.0165f,.024f,FMath::Clamp(P->FadeTime/.43f,0.f,1.f)));
     if(P->bAtlas||P->bHelp||P->UI.bTitle||P->UI.bConfirm)
     {
         FThamesInk D(*this,*Canvas,P->UI,P->InkMasks);
@@ -94,61 +46,153 @@ void AThamesHUD::DrawHUD()
         if(P->UI.bConfirm)DrawDialogue(*P,D);
         return;
     }
+    if(P->UI.Leave100&&P->UI.Menu100>.004&&P->bLegends&&!P->Ride96.Active())
+    {
+        FThamesInk ExitPage(*this,*Canvas,P->UI,P->InkMasks);
+        DrawSettings(*P,ExitPage);P->UI.Hot.Reset();
+    }
+    if(P->UI.CloseMap100>0.&&P->bLegends)
+        Box(0,0,U,V,FLinearColor(.39f,.52f,.46f,.22f*float(P->UI.CloseMap100/.16)));
+    if(P->Stay96.Open())
+    {
+        FThamesInk Paint(*this,*Canvas,P->UI,P->InkMasks);
+        DrawStay96(*P,Paint);return;
+    }
     if(P->UI.bMini&&P->bLegends&&!P->bFlying&&P->LensDial<0&&P->HighStreet)
     {
         FThamesInk D(*this,*Canvas,P->UI,P->InkMasks);
-        DrawLondon(*P,D,true);
+        if(P->Cycling()&&P->Ride96.Active()&&P->Ride96.InMotion())
+            ThamesMap102::Compass(D,P->Life,P->Ride96,P->Feet);
+        else if(!P->Ride96.Active())DrawLondon(*P,D,true);
     }
+    FThamesInk D(*this,*Canvas,P->UI,P->InkMasks);
     if(P->LensDial>=0)
     {
-        float X=U*.5f-336,Y=V*.5f-111;
-        Box(X,Y,672,222,Base);Box(X,Y,4,222,Brass);
-        Type(P->LensDial?TEXT("选择机位    /    001–346"):FString::Printf(TEXT("选择路线    /    01–%02d"),P->Survey.Routes.Num()),X+36,Y+29,21,Aqua);
-        Type(P->Dial.IsEmpty()?FString(TEXT("—")):P->Dial,X+36,Y+74,44,Milk);
-        int N=FCString::Atoi(*P->Dial)-1;
-        if(P->LensDial&&P->Survey.Lenses.IsValidIndex(N))Type(P->Survey.Lenses[N].Name.Left(39),X+175,Y+90,21,Milk);
-        if(!P->LensDial&&P->Survey.Routes.IsValidIndex(N))Type(P->Survey.Routes[N].Name.Left(40),X+175,Y+90,21,Milk);
-        Type(TEXT("Enter    前往       Esc    取消"),X+36,Y+168,17,Muted);return;
+        namespace Ship=ThamesPress100;
+        const double L=D.X*.5-323,G=D.Y-277,R=L+646.;
+        const int Count=P->LensDial?P->Survey.Lenses.Num():P->Survey.Routes.Num();
+        const int N=FCString::Atoi(*P->Dial)-1;
+        const bool Valid=N>=0&&N<Count;
+        const bool Empty=P->Dial.IsEmpty();
+        D.Box(L,G,646,222,Ship::Deep,.965);
+        D.Box(L,G,6,222,Ship::Gold);
+        D.Print(P->LensDial?TEXT("摄影机位"):TEXT("沿河导览"),L+34,G+40,22,Ship::Parchment,0,true);
+        D.Print(FString::Printf(TEXT("01    —    %02d"),Count),R-34,G+40,16.4,Ship::Cold,2,true);
+        Ship::Thread(D,L+34,G+68,578,Ship::Line);
+        Ship::Figures(D,Empty?FString(TEXT("···")):P->Dial,L+34,G+113,43,Valid||Empty?Ship::Gold:Ship::Coral);
+        const FString Select=Valid?(P->LensDial?P->Survey.Lenses[N].Name:P->Survey.Routes[N].Name):Empty?FString(TEXT("输入编号查看地点")):FString(TEXT("找不到这个编号"));
+        D.Print(Select,L+168,G+112,21,Valid?Ship::Parchment:Ship::Oat,0,false,false,440);
+        D.Box(L+34,G+154,578,1,Ship::Line);
+        Ship::Foot(D,L+34,G+188,TEXT("Enter"),TEXT("前往"));
+        Ship::Foot(D,L+192,G+188,TEXT("Backspace"),TEXT("改写"));
+        Ship::Foot(D,R-128,G+188,TEXT("Esc"),TEXT("返回"));
+        return;
     }
     if(P->bStats)
     {
+        namespace Ship=ThamesPress100;
         const auto& M=P->Meter;
-        const float A=U-438;
-        Box(A,32,401,270,Base);Box(A,32,401,2,Aqua);
-        Type(TEXT("渲染 FPS"),A+20,49,16,Muted);
-        Type(M.HUDReal>0?FString::Printf(TEXT("%.1f"),M.HUDReal):TEXT("—"),A+20,69,25,Milk);
-        Type(TEXT("1% Low   5s"),A+140,49,16,Muted);
-        Type(M.HUDLow>0?FString::Printf(TEXT("%.1f"),M.HUDLow):TEXT("—"),A+140,69,25,Milk);
-        Type(TEXT("帧生成后"),A+280,49,16,Muted);
-        Type(M.HasOutputRate?FString::Printf(TEXT("%.1f"),M.HUDDisplay):P->Options.bUsingFG?TEXT("待测"):TEXT("关闭"),A+280,69,23,Brass);
-        Rule(A+21,135,A+378,135,Tin);
-        Rule(A+21,155,A+378,155,Tin);
-        float LastLevel=0;
-        const auto N=FMath::Min(181u,M.RecentCount);
-        for(uint32 i=0;i<N;i++)
+        const double X=D.X-401,Y=P->Ride96.Active()?134.:29.;
+        D.Box(X,Y,371,217,Ship::Deep,.935f);
+        auto Column=[&](double L,const TCHAR* Name,const FString& Value,uint32 Hue){
+            D.Print(Name,L,Y+24,14.8,Ship::Cold);
+            if(!Value.IsEmpty()&&FChar::IsDigit(Value[0]))Ship::Figures(D,Value,L,Y+52,23,Hue);
+            else D.Print(Value,L,Y+52,18,Hue,0,true);
+        };
+        Column(X+19,TEXT("实际 FPS"),M.HUDReal>0?FString::Printf(TEXT("%.1f"),M.HUDReal):TEXT("—"),Ship::Parchment);
+        Column(X+132,TEXT("1% Low · 5 秒"),M.HUDLow>0?FString::Printf(TEXT("%.1f"),M.HUDLow):TEXT("—"),Ship::Water);
+        Column(X+267,TEXT("显示 FPS"),M.HasOutputRate?FString::Printf(TEXT("%.1f"),M.HUDDisplay):P->Options.bUsingFG?TEXT("待测"):TEXT("未插帧"),Ship::Gold);
+        const uint32 Count=FMath::Min(168u,M.RecentCount);
+        for(double Ref:{0.,16.66667,33.33333})D.Box(X+18,Y+116-Ref,335,1,Ship::Line,.72f);
+        float LastLevel=0.f;
+        for(uint32 I=0;I<Count;I++)
         {
-            float T=M.Recent[(M.Tail-(N-i))&2047u].Interval;
-            float Y=155.f-FMath::Clamp(T*1.2f,0.f,50.f);
-            float X=A+378-(N-1-i)*1.98f;
-            if(i)Rule(X-1.98f,LastLevel,X,Y,T>33.33f?Brass:Aqua,1.1f);
-            LastLevel=Y;
+            const float T=M.Recent[(M.Tail-(Count-I))&2047u].Interval;
+            const float Level=Y+116.-FMath::Clamp(T,0.f,44.f);
+            const float At=X+353.-(Count-I-1)*2.;
+            if(I)D.Line(At-2,LastLevel,At,Level,T>33.33f?Ship::Coral:T>25.f?Ship::Gold:Ship::Water,1.12);
+            LastLevel=Level;
         }
-        Type(FString::Printf(TEXT("%d×%d   →   %d×%d"),M.RenderWidth,M.RenderHeight,M.OutputWidth,M.OutputHeight),A+20,168,17,Milk);
-        Type(FString::Printf(TEXT("GPU   %.1f ms     GT   %.1f ms"),M.GPU,M.Game),A+20,198,17,Milk);
-        Type(FString::Printf(TEXT("显存   %.0f  /  %.0f MiB"),M.Local,M.Budget),A+20,228,17,M.Local>M.Budget*.89?Brass:Milk);
-        Type(FString::Printf(TEXT("%s    ·    %s"),*P->Options.ResolveName(),*P->SkyTitle()),A+20,261,16,Muted);
+        D.Print(FString::Printf(TEXT("%d×%d  →  %d×%d"),M.RenderWidth,M.RenderHeight,M.OutputWidth,M.OutputHeight),X+18,Y+139,15.5,Ship::Milk,0,false,false,211.);
+        D.Print(P->Options.ResolveName(),X+353,Y+139,14.6,Ship::Water,2,true,false,115.);
+        D.Print(FString::Printf(TEXT("GPU  %.1f ms       GT  %.1f ms"),M.GPU,M.Game),X+18,Y+166,15.3,Ship::Oat);
+        D.Print(P->SkyTitle(),X+353,Y+166,14.4,Ship::Oat,2);
+        D.Print(FString::Printf(TEXT("显存    %.0f  /  %.0f MiB"),M.Local,M.Budget),X+18,Y+191,15.,M.Local>M.Budget*.89?Ship::Coral:Ship::Oat);
+        if(M.Budget>0){D.Box(X+228,Y+189,125,4,Ship::Line);D.Box(X+228,Y+189,125.*FMath::Clamp(double(M.Local)/M.Budget,0.,1.),4,M.Local>M.Budget*.89?Ship::Coral:Ship::Water);}
     }
-    if(!P->bLegends)return;
-    FThamesInk D(*this,*Canvas,P->UI,P->InkMasks);
+    if(!P->bLegends&&!P->Ride96.Active())return;
+    if(P->Cycling()&&(!P->Ride96.Active()||P->Ride96.InMotion()))
+        ThamesDash99::Draw(D,P->Life.Rig.Bike,P->Ride96,P->bInAir);
+    if(P->Ride96.Active()){DrawCourse96(*P,D,false);return;}
+    if(P->Cycling()){
+        const bool Prompt=P->HintTime>0.&&!P->Hint.IsEmpty();
+        if(Prompt||(P->Life.Rig.Bike.Speed<7.&&P->UI.Idle100<3.2)){
+            ThamesVelo102::Shade(D,D.X*.5,D.Y-53.,911.,154.,.72f);
+            ThamesVelo102::Cap(D,Prompt?P->Hint:FString(TEXT("C   车库       N   比赛       Shift   冲刺       B   下车")),D.X*.5,D.Y-53.,17.,0xFFFDF8,1,true,786.);
+        }
+        return;
+    }
+    if(P->Watching96!=INDEX_NONE||P->Pocket100.RailGoal>=0)P->DrawCompass96(D);
+    #include "ThamesMetroPanel.inl"
     const double Mid=D.X*.5,Low=D.Y-67.;
+    if(P->WalkFocus98!=INDEX_NONE&&P->DrawWalkUp98(D))return;
     const FString Action=P->Interaction();
-    constexpr uint32 Night=0x102027,Cream=0xF7F4EC,Trim=0xEBC487;
+    constexpr uint32 Night=ThamesPress100::Deep,Cream=ThamesPress100::Parchment,Trim=ThamesPress100::Gold;
     auto Ribbon=[&](double Length,double Height)
     {
-        D.Round(Mid-Length/2.-1,Low-Height/2.+1,Length+2,Height+3,14,0x09121B,.23f);
-        D.Round(Mid-Length/2.,Low-Height/2.,Length,Height,13,Night,.927f);
+        ThamesVelo102::Shade(D,Mid,Low,Length*1.57+145.,Height+106.,.82f,0x070709);
     };
-    if(!Action.IsEmpty())
+    if(P->Riding()&&!P->Life.bFrozen&&P->AboardMode!=AThamesWalker::EVisit::Lift)
+    {
+        const auto& Life=P->Life;
+        const bool Eye=P->AboardMode==AThamesWalker::EVisit::Eye;
+        const bool Moving=Eye||Life.bSailing;
+        const double K=Eye?P->Revolved/FMath::Max(.1,double(Life.WheelPeriod)):Life.bArrived?1.:
+                      Life.UnderWay/FMath::Max(.1,double(Life.CourseLength));
+        const double L=Mid-337,R=Mid+337;
+        Ribbon(674,83);
+        D.Print(Eye?TEXT("伦敦眼"):TEXT("泰晤士河游船"),L+19,Low-13,18,Cream,0,true);
+        const FString Detail=Eye?FString::Printf(TEXT("高出地面约 %.0f m"),FMath::Max(0.,(P->Feet.Z-122.)*.01)):
+            !Moving?FString(Life.bArrived?TEXT("已靠岸"):TEXT("上层甲板")):Life.UnderWay<=0.?FString(TEXT("正在解缆")):
+            Life.UnderWay>=Life.CourseLength?FString(TEXT("正在靠岸")):FString::Printf(TEXT("余程 %.0f m"),(Life.CourseLength-Life.UnderWay)*.01);
+        D.Print(Detail,L+20,Low+13,14.8,ThamesPress100::Water);
+        if(Eye){
+            const double A=UE_TWO_PI*K;
+            D.Dot(L+195,Low,18,ThamesPress100::Cold);D.Dot(L+195,Low,16,Night);
+            D.Dot(L+195+FMath::Sin(A)*17,Low+FMath::Cos(A)*17,4.3,Trim);
+        }else{
+            D.Print(Life.bSevenSpans103?TEXT("七桥巡游"):TEXT("伦敦眼码头"),L+166,Low-11,16,ThamesPress100::Oat);
+            D.Box(L+166,Low+13,143,2,ThamesPress100::Cold);
+            D.Dot(L+166+143*FMath::Clamp(K,0.,1.),Low+14,4.5,Trim);
+        }
+        if(Moving){
+            const FString Speed100=FString::Printf(TEXT("%d×  调速"),FMath::RoundToInt(double(Eye?Life.WheelRate:Life.SeaRate)));
+            ThamesPress100::Foot(D,R-305,Low,TEXT("空格"),*Speed100);
+            ThamesPress100::Foot(D,R-141,Low,Eye?TEXT("E"):TEXT("B"),Eye?TEXT("返回站台"):TEXT("返回码头"));
+        }
+        else if(!Life.bArrived){
+            ThamesPress100::Foot(D,R-329,Low,TEXT("E"),TEXT("短线"));
+            ThamesPress100::Foot(D,R-242,Low,TEXT("Shift+E"),TEXT("七桥巡游"));
+            ThamesPress100::Foot(D,R-80,Low,TEXT("B"),TEXT("下船"));
+        }else ThamesPress100::Foot(D,R-119,Low,TEXT("E"),TEXT("下船"));
+        return;
+    }
+    if(!P->HintTime&&!P->Cycling()&&(P->bFlying||P->bInAir)&&!P->bCamera)
+    {
+        // Outside the viewfinder. Drop speed is measured directly on the hero.
+        if(P->bFlying&&P->IntroTime>0.){
+            Ribbon(642,42);
+            ThamesVelo102::Cap(D,TEXT("Q / E    升降       T    调速       Tab    机位       V    视角       F    落下"),Mid,Low,17.,0xFFFDF9,1,true,646.);
+        }
+        if(P->bInAir&&P->bDeck100&&P->AirAge>.72&&P->Lift< -370.){
+            Ribbon(360,41);
+            D.Print(P->bSliding100?TEXT("滑落"):TEXT("下降"),Mid-153,Low,16,Trim,0,true);
+            D.Print(FString::Printf(TEXT("%.1f m/s"),-P->Lift*.01),Mid-90,Low,17,Cream);
+            ThamesPress100::Foot(D,Mid+24,Low,TEXT("F"),TEXT("恢复飞行"));
+        }
+        return;
+    }
+    if(!Action.IsEmpty()&&!P->Cycling()&&(!P->Resting()||P->UI.Idle100<4.2)&&P->HintTime<=0)
     {
         FString Message=Action;
         const bool IsE=Message.StartsWith(TEXT("E "));
@@ -157,31 +201,25 @@ void AThamesHUD::DrawHUD()
         Ribbon(Length,54);
         if(IsE)
         {
-            D.Round(Mid-Length*.5+12,Low-16,34,32,6,Trim);
+            D.Box(Mid-Length*.5+12,Low-16,34,32,Trim);
             D.Print(TEXT("E"),Mid-Length*.5+29,Low,18,Night,1,true);
         }
-        D.Print(Message,Mid+(IsE?20:0),Low,18,Cream,1,false,false,Length-(IsE?73:30));
+        ThamesVelo102::Cap(D,Message,Mid+(IsE?20:0),Low,18,Cream,1,true,Length-(IsE?73:30));
     }
-    else if(P->IntroTime>0)
+    else if(P->IntroTime>0&&P->UI.Idle100<3.1&&!P->Cycling()&&!P->bCamera&&!P->bTour&&P->HintTime<=0)
     {
-        Ribbon(643,62);
-        const TCHAR* Keys[]={TEXT("WASD"),TEXT("空格"),TEXT("E"),TEXT("M"),TEXT("Esc")};
-        const TCHAR* Verbs[]={TEXT("移动"),TEXT("跳跃"),TEXT("互动"),TEXT("地图"),TEXT("设置")};
-        double L=Mid-299;
-        for(int32 I=0;I<5;I++)
-        {
-            double Span=I==0?68:I==1||I==4?48:32;
-            D.Round(L,Low-15,Span,30,6,0x344A53);
-            D.Print(Keys[I],L+Span*.5,Low,15.5,Trim,1,true);
-            D.Print(Verbs[I],L+Span+10,Low,16.4f,Cream);
-            L+=Span+77;
-        }
+        Ribbon(610,52);
+        ThamesPress100::Foot(D,Mid-281,Low,TEXT("WASD"),TEXT("移动"));
+        ThamesPress100::Foot(D,Mid-143,Low,TEXT("E"),TEXT("互动"));
+        ThamesPress100::Foot(D,Mid-39,Low,TEXT("B"),TEXT("骑车"));
+        ThamesPress100::Foot(D,Mid+67,Low,TEXT("M"),TEXT("地图"));
+        ThamesPress100::Foot(D,Mid+173,Low,TEXT("Esc"),TEXT("菜单"));
     }
     else if(P->HintTime>0)
     {
-        const double Length=FMath::Clamp(68.+P->Hint.Len()*15.,230.,922.);
+        const double Length=FMath::Clamp(68.+P->Hint.Len()*15.,230.,P->Cycling()?812.:922.);
         Ribbon(Length,48);
-        D.Print(P->Hint,Mid,Low,17.5,Cream,1,false,false,Length-34);
+        ThamesVelo102::Cap(D,P->Hint,Mid,Low,17.5,0xFFFDF9,1,true,Length-12.);
     }
     else if(P->bTour)
     {

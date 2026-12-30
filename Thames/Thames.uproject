@@ -4,6 +4,7 @@
   "Category": "Games",
   "Description": "Thames | Westminster & the South Bank. A walk after the rain.",
   "Modules": [
+    { "Name": "Runway", "Type": "Runtime", "LoadingPhase": "Default" },
     {
       "Name": "Thames",
       "Type": "Runtime",
@@ -16,6 +17,7 @@
     }
   ],
   "Plugins": [
+    { "Name": "ProceduralMeshComponent", "Enabled": true },
     {
       "Name": "PythonScriptPlugin",
       "Enabled": true,
@@ -75,7 +77,8 @@
     },
     {
       "Name": "ModelingToolsEditorMode",
-      "Enabled": false
+      "Enabled": true,
+      "TargetAllowList": [ "Editor" ]
     },
     {
       "Name": "LiveLink",

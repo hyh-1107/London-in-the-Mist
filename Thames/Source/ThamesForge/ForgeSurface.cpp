@@ -3,6 +3,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionCameraVectorWS.h"
+#include "Materials/MaterialExpressionCameraPositionWS.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
 #include "Materials/MaterialExpressionVertexNormalWS.h"
@@ -63,6 +64,19 @@ struct FWorkshop
     UMaterial* M=nullptr;
     FString Kind;
     FString SurfaceCode,MotionCode,SkyCode;
+    bool bPassage103=false;
+    bool TideStage103(FString& Source,const TCHAR* Patch)
+    {
+        // Swap only the scope belonging to the water permutation, never other
+        // weather materials. A stock bake without -Passage103 remains possible.
+        FString Text;
+        const FString TargetScope(TEXT("defined(TH_Tide)"));
+        const int32 Head=Source.Find(TargetScope);
+        const int32 End=Source.Find(TEXT("#elif defined(TH_Froth)"));
+        if(Head<0 || End<=Head || !FFileHelper::LoadFileToString(Text,*File(FString(Patch))))return false;
+        Source=Source.Left(Head+TargetScope.Len())+TEXT("\n")+Text+TEXT("\n")+Source.Mid(End);
+        return true;
+    }
     using Expr=UMaterialExpression;
     using Code=UMaterialExpressionCustom;
     template<class T> T* Node(int X,int Y)
@@ -130,7 +144,7 @@ struct FWorkshop
         auto& P=F->AdditionalOutputs.AddDefaulted_GetRef();
         P.OutputName=Pin;P.OutputType=As;
     }
-    bool Is(const TCHAR* Id) const {return Kind.Equals(Id);}
+    bool Is(const TCHAR* Id) const {return Kind.Equals(Id) || (Kind.Equals(TEXT("Dress101")) && FCString::Strcmp(Id,TEXT("Fabric"))==0);}
     bool Populate(const FString& K)
     {
         Kind=K;
@@ -141,7 +155,8 @@ struct FWorkshop
         UMaterialEditingLibrary::DeleteAllMaterialExpressions(M);
         bool bSky=Is(TEXT("Cloud"));
         bool bGlass=Is(TEXT("Glass"))||Is(TEXT("Pool"))||Is(TEXT("Dew"));
-        bool bAlpha=bGlass||Is(TEXT("Froth"))||Is(TEXT("Rain"));
+        bool bJets=Is(TEXT("Jets101"));
+        bool bAlpha=bGlass||Is(TEXT("Froth"))||Is(TEXT("Rain"))||bJets;
         bool bTree=Is(TEXT("Leaf"))||Is(TEXT("Dew"))||Is(TEXT("Bark"))||Is(TEXT("Bough"));
         bool bPose=Is(TEXT("March"))||Is(TEXT("Flag"))||Is(TEXT("Avatar"));
         bool bAnimated=bTree||bPose||Is(TEXT("Froth"))||Is(TEXT("Rain"))||Is(TEXT("Tide"));
@@ -151,15 +166,17 @@ struct FWorkshop
         M->BlendMode=bAlpha?BLEND_Translucent:BLEND_Opaque;
         M->TwoSided=true;
         M->bIsSky=bSky;
-        M->bTangentSpaceNormal=!Is(TEXT("Tide"));
+        M->bTangentSpaceNormal=!Is(TEXT("Tide"))&&!Is(TEXT("Basin101"));
         M->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes,!bSky);
         M->SetUsageByFlag(MATUSAGE_Nanite,!bAlpha && !bSky && !bPose);
         M->bAutomaticallySetUsageInEditor=true;
         M->bScreenSpaceReflections=bGlass;
         M->TranslucencyLightingMode=bGlass?TLM_SurfacePerPixelLighting:TLM_Surface;
-        M->bOutputTranslucentVelocity=Is(TEXT("Froth"));
+        M->bOutputTranslucentVelocity=Is(TEXT("Froth"))||bJets;
         M->bAllowFrontLayerTranslucency=bGlass;
-        M->MaxWorldPositionOffsetDisplacement=bTree?180.f:bPose?230.f:Is(TEXT("Tide"))?16.f:Is(TEXT("Froth"))?20.f:0.f;
+            // UE expands cluster bounds by this amount. Derived from scaled UV2
+            // vectors, including the strongest gust. Rechecked on each map build.
+            M->MaxWorldPositionOffsetDisplacement=bTree?(Is(TEXT("Bark"))?40.f:72.f):bPose?230.f:Is(TEXT("Tide"))?16.f:Is(TEXT("Froth"))?20.f:0.f;
         auto* Response=Parameter(TEXT("Response"),-1550,-265);
         if(bSky)
         {
@@ -183,14 +200,40 @@ struct FWorkshop
         else
         {
             FString Shader=Is(TEXT("March"))?FString(TEXT("#define TH_Crowd 1\n"))+SurfaceCode+TEXT("\n#undef TH_Crowd"):SurfaceCode;
+            if(Is(TEXT("Dress101")))Shader=FString(TEXT("#define TH_Fabric 1\n"))+SurfaceCode+TEXT("\n#undef TH_Fabric");
+            // A dedicated metro pass. Do not add samples or permutations to the city shaders.
+            if(Is(TEXT("MetroFinish")) && !FFileHelper::LoadFileToString(Shader,*File(TEXT("scripts/shaders/MetroFinish.hlsl"))))return false;
+            // Studio-only texture reads, omitted completely from the outdoor permutations.
+            if(Is(TEXT("Studio96")) && !FFileHelper::LoadFileToString(Shader,*File(TEXT("scripts/shaders/Studio96.hlsl"))))return false;
+            // 99E uses a separate material on surveyed outer walls. It leaves M_Horizon and the original map intact.
+            if(Is(TEXT("Town99")) && !FFileHelper::LoadFileToString(Shader,*File(TEXT("scripts/shaders/Town99.hlsl"))))return false;
+            if(Is(TEXT("Yard99")) && !FFileHelper::LoadFileToString(Shader,*File(TEXT("scripts/shaders/Yard99.hlsl"))))return false;
+            if(Is(TEXT("Flags99")) && !FFileHelper::LoadFileToString(Shader,*File(TEXT("scripts/shaders/Flags99.hlsl"))))return false;
+            // A single opt-in shader for the two shallow basins, never the Thames.
+            if((bJets||Is(TEXT("Basin101"))) && !FFileHelper::LoadFileToString(Shader,*File(TEXT("scripts/shaders/Basin101.hlsl"))))return false;
             Code* Pixel=BeginCode(Kind+TEXT(" | wetness, light and pigment"),Shader,-583,-176);
+            if(Is(TEXT("Studio96")))
+            {
+                Link(Pixel,TEXT("Room"),UV(2,-1110,-194));
+                Link(Pixel,TEXT("Oak"),Image(TEXT("T_Joinery_AR"),SAMPLERTYPE_Color,-1900,811));
+                Link(Pixel,TEXT("OakN"),Image(TEXT("T_Joinery_N"),SAMPLERTYPE_Masks,-1900,986));
+                Link(Pixel,TEXT("Cloth"),Image(TEXT("T_Draper_AR"),SAMPLERTYPE_Color,-1910,1151));
+                Link(Pixel,TEXT("ClothN"),Image(TEXT("T_Draper_N"),SAMPLERTYPE_Masks,-1910,1322));
+            }
             Link(Pixel,TEXT("State"),Parameter(TEXT("State"),-1540,-460));
             Link(Pixel,TEXT("Response"),Response);
+            if(Is(TEXT("MetroFinish")))
+            {
+                Link(Pixel,TEXT("Deep"),Image(TEXT("T_UMDeep"),SAMPLERTYPE_Color,-1580,166));
+                Link(Pixel,TEXT("Sub"),Image(TEXT("T_UMSub"),SAMPLERTYPE_Color,-1580,310));
+                Link(Pixel,TEXT("Deck"),Image(TEXT("T_UMDeck"),SAMPLERTYPE_Masks,-1580,456));
+                Link(Pixel,TEXT("Deco"),Image(TEXT("T_UMPrint"),SAMPLERTYPE_Color,-1580,640));
+            }
             if(Is(TEXT("Tide")))
             {
-                Link(Pixel,TEXT("Reach"),Image(TEXT("T_Reach"),SAMPLERTYPE_Masks,-1100,257));
+                Link(Pixel,TEXT("Reach"),Image(bPassage103?TEXT("T_Passage103"):TEXT("T_Reach"),SAMPLERTYPE_Masks,-1100,257));
                 Link(Pixel,TEXT("Flow"),Parameter(TEXT("Current"),-1550,125));
-                Link(Pixel,TEXT("Lights"),Image(TEXT("T_Lanterns"),SAMPLERTYPE_LinearColor,-1690,340));
+                Link(Pixel,TEXT("Lights"),Image(bPassage103?TEXT("T_Pierlight103"):TEXT("T_Lanterns"),SAMPLERTYPE_LinearColor,-1690,340));
                 Link(Pixel,TEXT("Eye"),Node<UMaterialExpressionCameraVectorWS>(-1390,626));
                 Link(Pixel,TEXT("Spark"),Parameter(TEXT("Lustre"),-1740,579));
             }
@@ -210,6 +253,11 @@ struct FWorkshop
                 Link(Pixel,TEXT("Court"),Image(TEXT("T_Court"),SAMPLERTYPE_Masks,-1970,650));
                 Link(Pixel,TEXT("Outward"),Node<UMaterialExpressionVertexNormalWS>(-1440,795));
                 if(bPerson)Link(Pixel,TEXT("Pigment"),Parameter(TEXT("Pigment"),-1690,-785));
+            }
+            if(Is(TEXT("Town99")))
+            {
+                Link(Pixel,TEXT("TownEye"),Node<UMaterialExpressionCameraVectorWS>(-1430,830));
+                Link(Pixel,TEXT("TownNormal"),Node<UMaterialExpressionVertexNormalWS>(-1430,965));
             }
             if(Is(TEXT("Solid")))Link(Pixel,TEXT("DriverEye"),Node<UMaterialExpressionCameraVectorWS>(-1310,887));
             if(Is(TEXT("Solid"))||bGlass||bPerson)Link(Pixel,TEXT("Glazing"),Parameter(TEXT("Glazing"),-1580,580));
@@ -296,6 +344,16 @@ struct FWorkshop
                     Link(V,TEXT("WalkerID"),ID);
                 }
                 if(bTree||bPose)Link(V,TEXT("Anim"),UV(2,-1055,1260));
+                if(bTree)
+                {
+                    // Custom primitive data avoids a unique material instance per tree.
+                    // Slot zero is reserved by the London vegetation vertex path.
+                    auto* End=Node<UMaterialExpressionScalarParameter>(-1320,1580);
+                    End->ParameterName=TEXT("ThamesWindEndCm"); End->DefaultValue=0.f;
+                    End->bUseCustomPrimitiveData=true; End->PrimitiveDataIndex=0;
+                    Link(V,TEXT("WindEnd"),End);
+                    Link(V,TEXT("WindCamera"),Node<UMaterialExpressionCameraPositionWS>(-1320,1740));
+                }
                 if(Is(TEXT("Avatar")))Link(V,TEXT("Locomotion"),History(TEXT("Locomotion"),TEXT("PreviousLocomotion"),1460));
                 if(bPose)Link(V,TEXT("Pose"),Image(TEXT("T_Motion"),SAMPLERTYPE_LinearColor,-1530,1155));
                 V->RebuildOutputs();
@@ -336,6 +394,12 @@ bool BakeShaders()
        !FFileHelper::LoadFileToString(Workshop.SkyCode,*File(TEXT("scripts/shaders/Cloud.hlsl"))))return false;
     FString DetailSource;
     if(!FFileHelper::LoadFileToString(DetailSource,*File(TEXT("scripts/shaders/Architecture.hlsl"))))return false;
+    if(FParse::Param(*Options,TEXT("Passage103")))
+    {
+        Workshop.bPassage103=true;
+        if(!Workshop.TideStage103(Workshop.SurfaceCode,TEXT("stages/103-orange/Passage103.usf")) ||
+           !Workshop.TideStage103(Workshop.MotionCode,TEXT("stages/103-orange/Phase103.usf")))return false;
+    }
     Workshop.SurfaceCode.ReplaceInline(TEXT("// @Architecture"),*DetailSource,ESearchCase::CaseSensitive);
     FString List(TEXT("Cloud,Solid,Fabric,Glass,Tide,Pool,Froth,Crowd,March,Avatar,Flag,Leaf,Bark,Bough,Dew,Horizon,Proxy,Rain,Sash"));
     FString Only;if(FParse::Value(*Options,TEXT("Only="),Only))List=Only;

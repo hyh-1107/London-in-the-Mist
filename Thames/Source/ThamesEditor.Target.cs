@@ -6,6 +6,7 @@ public class ThamesEditorTarget : TargetRules
   DefaultBuildSettings=BuildSettingsVersion.V7;
   IncludeOrderVersion=EngineIncludeOrderVersion.Unreal5_8;
   ExtraModuleNames.Add("Thames");
+  ExtraModuleNames.Add("Runway");
   ExtraModuleNames.Add("ThamesForge");
  }
 }

@@ -1,6 +1,8 @@
 #include "ThamesMeter.h"
 #include "Engine/World.h"
 #include "Engine/LevelStreaming.h"
+#include "WorldPartition/WorldPartitionLevelStreamingDynamic.h"
+#include "WorldPartition/WorldPartitionRuntimeCell.h"
 #include "Engine/GameViewportClient.h"
 #include "SceneView.h"
 #include "SceneViewExtension.h"
@@ -8,8 +10,14 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ContentStreaming.h"
 #include "RenderTimer.h"
+#include "RHICommandList.h"
+#include "Misc/FileHelper.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "RHI.h"
 #include "RHIStats.h"
+#include "Features/IModularFeatures.h"
+#include "Performance/LatencyMarkerModule.h"
 #include "DynamicRHI.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMemory.h"
@@ -25,7 +33,63 @@
 class FThamesViewSize final : public FSceneViewExtensionBase
 {
 public:
-    FThamesViewSize(const FAutoRegister& Registration):FSceneViewExtensionBase(Registration){}
+    FThamesViewSize(const FAutoRegister& Registration,bool bTimed):FSceneViewExtensionBase(Registration),bMeasure(bTimed)
+    {
+        if(bTimed&&FParse::Param(FCommandLine::Get(),TEXT("THGraphicsAudit")))Samples.Reserve(4096);
+    }
+    const bool bMeasure;
+    struct FWaitRow
+    {
+        int64 Frame;
+        uint32 RTIdle,RTCritical,GTIdle,Swap,Query;
+        float Total=-1,Simulation=-1,Submit=-1,Present=-1,Driver=-1,Queue=-1,Gpu=-1,Offset=-1;
+        // Read only completed Reflex data. Durations are smoothed, overlapping
+        // marker intervals, not exact frame spans or displayed frame times.
+        void Gather()
+        {
+            auto& Features=IModularFeatures::Get();
+            static const FName Type=ILatencyMarkerModule::GetModularFeatureName();
+            const int32 Num=Features.GetModularFeatureImplementationCount(Type);
+            for(int32 Id=0;Id<Num;++Id)
+            {
+                auto* M=static_cast<ILatencyMarkerModule*>(Features.GetModularFeatureImplementation(Type,Id));
+                if(!M||!M->GetEnabled()||M->GetTotalLatencyInMs()<=0)continue;
+                Total=M->GetTotalLatencyInMs();
+                Simulation=M->GetSimulationLatencyInMs();
+                Submit=M->GetRenderSubmitLatencyInMs();
+                Present=M->GetPresentLatencyInMs();
+                Driver=M->GetDriverLatencyInMs();
+                Queue=M->GetOSRenderQueueLatencyInMs();
+                Gpu=M->GetGPURenderLatencyInMs();
+                Offset=M->GetGPURenderOffsetFromFrameStartInMs();
+                break;
+            }
+        }
+    };
+    TArray<FWaitRow> Samples; // Game thread only. No allocations or file writes during sampling.
+    std::atomic<uint32> QueryCycles{0};
+    void SaveWaits(const FString& Folder) const
+    {
+        if(Samples.IsEmpty())return;
+        FString Rows(TEXT("frame,rt_wait_ms,rt_critical_ms,gt_wait_ms,swap_ms,query_latest_ms,reflex_total_ms,sim_ms,submit_ms,present_ms,driver_ms,queue_ms,gpu_render_ms,gpu_offset_ms\n"));
+        for(const FWaitRow& S:Samples)
+            Rows+=FString::Printf(TEXT("%lld,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f\n"),S.Frame,
+                FPlatformTime::ToMilliseconds(S.RTIdle),FPlatformTime::ToMilliseconds(S.RTCritical),
+                FPlatformTime::ToMilliseconds(S.GTIdle),FPlatformTime::ToMilliseconds(S.Swap),
+                FPlatformTime::ToMilliseconds(S.Query),S.Total,S.Simulation,S.Submit,S.Present,S.Driver,S.Queue,S.Gpu,S.Offset);
+        FFileHelper::SaveStringToFile(Rows,*(Folder/TEXT("render-waits.csv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+    }
+    std::atomic<int32> Bounded{0},Pass{0};
+    virtual void PrePostProcessPass_RenderThread(FRDGBuilder&,const FSceneView& V,const FPostProcessingInputs&) override
+    {
+        if(!bMeasure||V.bIsSceneCapture||V.bIsReflectionCapture||V.bIsPlanarReflection||!V.Family||!V.Family->EngineShowFlags.Game)return;
+        const auto& Visibility=static_cast<const FViewInfo&>(V).PrimitiveVisibilityMap;
+        // Primitive slots, not GPU Nanite clusters. Expose only when profiling.
+        Bounded.store(Visibility.Num(),std::memory_order_relaxed);
+        Pass.store(Visibility.CountSetBits(),std::memory_order_relaxed);
+        // Latest available RT view. This counter is reset by Slate after rendering.
+        QueryCycles.store(GRenderThreadIdle[ERenderThreadIdleTypes::WaitingForGPUQuery],std::memory_order_relaxed);
+    }
     std::atomic<int32> X{0},Y{0},OutX{0},OutY{0};
     virtual void PreRenderView_RenderThread(FRDGBuilder& Builder,FSceneView& V) override
     {
@@ -72,14 +136,14 @@ struct FThamesGraphicsMemory
 void FThamesMeter::Begin(FThamesOptions& Options,const FString& LogFolder)
 {
     Settings=&Options;Folder=LogFolder;
-    View=FSceneViewExtensions::NewExtension<FThamesViewSize>();
+    View=FSceneViewExtensions::NewExtension<FThamesViewSize>(!Folder.IsEmpty());
     Graphics=MakeShared<FThamesGraphicsMemory>();
     if(!Folder.IsEmpty())
     {
         IFileManager::Get().MakeDirectory(*Folder,true);
         Report.Reset(IFileManager::Get().CreateFileWriter(*(Folder/TEXT("frames.csv")),FILEWRITE_AllowRead));
         Block.Reserve(196608);
-        Write(TEXT("frame,t,phase,leg,ms,gt_ms,rt_ms,rhi_ms,gpu_ms,fg_api_fps,actually_presented,reflex_ms,internal_x,internal_y,out_x,out_y,local_mib,budget_mib,nonlocal_mib,ram_mib,commit_mib,stream_mib,nonstream_mib,pool_mib,over_mib,wanted,cells,visible,wp_busy,live,lamps,loading,draws,rhi_tris,x,y,z,yaw,pitch,fg_request,fg_active,quality,aa,weather,focused,free_commit_mib,free_ram_mib\n"));
+        Write(TEXT("frame,t,phase,leg,ms,gt_ms,rt_ms,rhi_ms,gpu_ms,fg_api_fps,actually_presented,reflex_ms,internal_x,internal_y,out_x,out_y,local_mib,budget_mib,nonlocal_mib,ram_mib,commit_mib,stream_mib,nonstream_mib,pool_mib,over_mib,wanted,cells,visible,wp_busy,live,lamps,loading,draws,rhi_tris,x,y,z,yaw,pitch,fg_request,fg_active,quality,aa,weather,focused,free_commit_mib,free_ram_mib,hlod_loaded,hlod_visible,scene_slots,visible_slots,gi,walk_style,third\n"));
     }
     Start=FPlatformTime::Seconds();Last=Start;
 }
@@ -99,6 +163,12 @@ void FThamesMeter::Measure(UWorld* World,const FVector& P,const FRotator& R,int 
     Frames++;
     Game=FPlatformTime::ToMilliseconds(GGameThreadTime);
     Render=FPlatformTime::ToMilliseconds(GRenderThreadTime);
+    if(Report&&View->Samples.Num()<View->Samples.Max())
+    {
+        auto& Sample=View->Samples.Add_GetRef(FThamesViewSize::FWaitRow{Frames,GRenderThreadWaitTime,GRenderThreadTimeCriticalPath,
+            GGameThreadWaitTime,GSwapBufferTime,View->QueryCycles.load(std::memory_order_relaxed)});
+        if(Settings->bReflexCapable)Sample.Gather();
+    }
     RHI=FPlatformTime::ToMilliseconds(GRHIThreadTime);
     GPU=FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles());
     const double F=1./Elapsed;
@@ -120,10 +190,19 @@ void FThamesMeter::Measure(UWorld* World,const FVector& P,const FRotator& R,int 
         Tex=TM.StreamingMemorySize/1048576.;NonTex=TM.NonStreamingMemorySize/1048576.;Pool=TM.TexturePoolSize/1048576.;
         auto& Streaming=IStreamingManager::Get().GetRenderAssetStreamingManager();
         Over=Streaming.GetMemoryOverBudget()/1048576.;Wanting=Streaming.GetNumWantingResources();
-        Cells=0;Shown=0;
+        Cells=0;Shown=0;HlodLoaded=0;HlodShown=0;
         for(auto* L:World->GetStreamingLevels())
         {
-            if(L){Cells+=L->IsLevelLoaded()?1:0;Shown+=L->IsLevelVisible()?1:0;}
+            if(!L||!L->IsLevelLoaded())continue;
+            ++Cells;Shown+=L->IsLevelVisible()?1:0;
+            if(Report)
+            {
+                if(const auto* WP=Cast<UWorldPartitionLevelStreamingDynamic>(L))
+                {
+                    const auto* Cell=WP->GetWorldPartitionRuntimeCell();
+                    if(Cell&&Cell->GetIsHLOD()){++HlodLoaded;HlodShown+=L->IsLevelVisible()?1:0;}
+                }
+            }
         }
         if(!First&&RenderWidth>0)
         {
@@ -131,10 +210,11 @@ void FThamesMeter::Measure(UWorld* World,const FVector& P,const FRotator& R,int 
             UE_LOG(LogTemp,Display,TEXT("THAMES_FRAME %dx%d > %dx%d working set %.2f MiB budget %.1f"),RenderWidth,RenderHeight,OutputWidth,OutputHeight,Local,Budget);
         }
     }
-    if(Report)Write(FString::Printf(TEXT("%lld,%.6f,%d,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.3f,%d,%.4f,%d,%d,%d,%d,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.2f,%.2f,%.2f,%.3f,%.3f,%d,%d,%d,%d,%d,%d,%.2f,%.2f\n"),
+    if(Report)Write(FString::Printf(TEXT("%lld,%.6f,%d,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.3f,%d,%.4f,%d,%d,%d,%d,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.2f,%.2f,%.2f,%.3f,%.3f,%d,%d,%d,%d,%d,%d,%.2f,%.2f,%d,%d,%d,%d,%d,%d,%d\n"),
         Frames,Total,Phase,Leg,Elapsed*1000,Game,Render,RHI,GPU,Display,Presented,Latency,RenderWidth,RenderHeight,OutputWidth,OutputHeight,
         Local,Budget,Shared,Physical,CPUCommitted,Tex,NonTex,Pool,Over,Wanting,Cells,Shown,WpPending,Live,Lamps,Waiting,GNumDrawCallsRHI[0],GNumPrimitivesDrawnRHI[0],P.X,P.Y,P.Z,R.Yaw,R.Pitch,
-        int(Settings->bFrameGen),int(Settings->bUsingFG),Settings->Quality,Settings->Upscale,Settings->Weather,int(bForeground),FreeCommit,FreeRAM));
+        int(Settings->bFrameGen),int(Settings->bUsingFG),Settings->Quality,Settings->Upscale,Settings->Weather,int(bForeground),FreeCommit,FreeRAM,
+        HlodLoaded,HlodShown,View->Bounded.load(std::memory_order_relaxed),View->Pass.load(std::memory_order_relaxed),Settings->Lumen,Settings->WalkStyle,int(Settings->bThird)));
 }
 void FThamesMeter::PanelTick(float Time)
 {
@@ -172,6 +252,7 @@ void FThamesMeter::Close()
     {
         if(Block.Num())Report->Serialize(Block.GetData(),Block.Num());
         Report->Flush();Report->Close();Report.Reset();
+        if(View)View->SaveWaits(Folder);
         UE_LOG(LogTemp,Display,TEXT("THAMES_MEASURE frames=%lld duration=%.2f"),Frames,Total);
     }
     View.Reset();Graphics.Reset();Settings=nullptr;

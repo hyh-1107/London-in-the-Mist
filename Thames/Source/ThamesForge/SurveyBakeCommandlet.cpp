@@ -54,7 +54,8 @@ bool Save(UObject* Asset)
 }
 bool BakeImages()
 {
-    FDoc Textures=Read(TEXT("build/textures.json"));
+    FDoc Textures=Read(FParse::Param(*Options,TEXT("Passage103")) ?
+        TEXT("build/Borough103/tidal/inputs.json") : TEXT("build/textures.json"));
     if(!Textures)return false;
     FString Only;FParse::Value(*Options,TEXT("Only="),Only);
     for(const auto& It : Textures->Values)
@@ -125,7 +126,14 @@ int32 USurveyBakeCommandlet::Main(const FString& Params)
     if(Task==TEXT("Images"))Ok=BakeImages();
     if(Task==TEXT("Shaders"))Ok=BakeShaders();
     if(Task==TEXT("Geometry"))Ok=BakeGeometry();
+    if(Task==TEXT("TravellerRig"))Ok=BakeTravellerRig();
     if(Task==TEXT("Map"))Ok=BakeMap();
+    if(Task==TEXT("Wardrobe"))Ok=BakeWardrobe96();
+    if(Task==TEXT("Collection99"))Ok=BakeCollection99();
+    if(Task==TEXT("Ribbon98"))Ok=BakeRacing98();
+    if(Task==TEXT("Pacer98"))Ok=BakePacer98();
+    if(Task==TEXT("Portrait102"))Ok=BakePortrait102();
+    if(Task==TEXT("Trip102"))Ok=BakeTrip102();
     // BAKE_PASSES
     FAssetCompilingManager::Get().FinishAllCompilation();
     if(GShaderCompilingManager)GShaderCompilingManager->FinishAllCompilation();

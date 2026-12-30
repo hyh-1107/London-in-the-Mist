@@ -1,4 +1,5 @@
 #include "ThamesWalker.h"
+#include "ThamesMetro.h"
 #include "ThamesRills.h"
 
 void FThamesLife::IndexLocal(const FInstance& Item)
@@ -30,6 +31,7 @@ void FThamesLife::StepLocal(double Delta,const FVector& Eye)
         OpenAmount=FMath::Clamp(OpenAmount+Delta*(bOpen?1.35:-1.05),0.,1.);
     }
     Startled=0;
+    if(bStreet95&&!Settings->Shows95(2))return;
     for(int32 I=0;I<Flock.Num();++I)
     {
         FRoost& B=Flock[I];
@@ -37,6 +39,9 @@ void FThamesLife::StepLocal(double Delta,const FVector& Eye)
         const double L=(B.End-B.Start).Size();
         if(L<1.)continue;
         const FVector Here=FMath::Lerp(B.Start,B.End,B.Run);
+        const double Gap104=FVector::DistSquared(Eye,Here);
+        if(Gap104>FMath::Square(7500.))continue;
+        if(bRange104)BirdMax104=FMath::Max(BirdMax104,Gap104);
         const double Reach=143.+(I*23)%76;
         if(bVisitor&&FVector::DistSquared(Visitor,Here)<FMath::Square(Reach))
         {
@@ -69,13 +74,14 @@ void FThamesLife::StepLocal(double Delta,const FVector& Eye)
 bool FThamesLife::PlaceLocal(const FInstance& Item,FTransform& T,const FVector& Eye) const
 {
     const int32 Key=Item.Local;
-    if(Key>=800&&Key<840)return SetLeaf(Key,T);
+    if(Key>=800&&Key<800+2*Shops.Num())return SetLeaf(Key,T);
     if(Key>=610&&Key<=617)return PlaceLaunch(Item,T);
     if(Key>=700&&Key<714)return ThamesRills::Place(Key-700,Seconds,T);
     if(Key>=680&&Key<=685){Concourse.Place(Key,T);return true;}
     if(Lift.Place(Key,T))return true;
     if(Key>=640&&Key<660)
     {
+        if(FVector::DistSquared(T.GetLocation(),Eye)>FMath::Square(16560.))return false;
         // No translation at the feet. The clip above the waist and a gaze
         // following the customer are independent, including in pause mode.
         const FVector Customer=T.GetRotation().UnrotateVector(Eye-T.GetLocation());
@@ -99,10 +105,11 @@ bool FThamesLife::PlaceLocal(const FInstance& Item,FTransform& T,const FVector& 
     }
     if(Key>=100 && Key<500)
     {
-        if(FVector::DistSquared(Eye,T.GetLocation())>FMath::Square(6800.))return false;
+        if((bStreet95&&!Settings->Shows95(2))||FVector::DistSquared(Eye,T.GetLocation())>FMath::Square(6800.))return false;
         const int32 I=(Key-100)/4,Part=(Key-100)%4;
         const FRoost& B=Flock[I];
         T.SetLocation(FMath::Lerp(B.Start,B.End,B.Run));
+        if(FVector::DistSquared(Eye,T.GetLocation())>FMath::Square(7500.))return false;
         T.SetRotation(T.GetRotation()*FQuat(FVector::UpVector,B.Yaw));
         const double Size=T.GetScale3D().X;
         const double P=Seconds*(2.13+.233*(I%5))+I*1.223;
@@ -144,6 +151,13 @@ bool AThamesWalker::AtDoor() const
 
 FString AThamesWalker::Interaction() const
 {
+    if(Resting())return TEXT("E    起身    ·    鼠标环顾    V  切换视角");
+    if(Metro)
+    {
+        const auto Fare=Metro->Prompt();
+        if(!Fare.IsEmpty())return Fare;
+    }
+    if(!Riding()){const FString Home=HomeHint96();if(!Home.IsEmpty())return Home;}
     if(Riding()||NearbyRide()!=EVisit::Shore)return RidePrompt();
     if(AtDoor())
     {
@@ -156,11 +170,19 @@ FString AThamesWalker::Interaction() const
         }
         return Life.bOpen?TEXT("E    关门     ·     Foyles 书店"):TEXT("E    推开玻璃门     ·     Foyles 书店");
     }
+    if(const FString LocalStampHint=WalkUpHint98();!LocalStampHint.IsEmpty())return LocalStampHint;
+    if(FindBench()!=INDEX_NONE)return TEXT("E    坐在长椅上");
+    if(!Life.bAlongside&&!bFlying&&!bInAir&&!bTour&&!bCamera&&UI.Idle100<6.4&&
+        FVector::DistSquared(Feet,FVector(-5094.69,4850.446,266.))<410.*410.)
+        return TEXT("伦敦眼码头    ·    观景平台    /    游船暂停载客");
     return FString();
 }
 
-bool AThamesWalker::Use()
+bool AThamesWalker::Use(bool bLongCruise)
 {
+    if(Resting()){LeaveBench();return true;}
+    if(Metro&&Metro->Use())return true;
+    if(!Riding()&&HomeUse96())return true;
     if(Riding())
     {
         if(AboardMode==EVisit::Lift)
@@ -171,7 +193,7 @@ bool AThamesWalker::Use()
         else if(!Life.bSailing)
         {
             if(Life.bArrived)Leave(true);
-            else if(!Life.bFrozen)Life.BeginCrossing();
+            else if(!Life.bFrozen)Life.BeginCrossing(bLongCruise);
         }
         return true;
     }
@@ -194,5 +216,6 @@ bool AThamesWalker::Use()
         Life.HoldDoor=2.4;
         return true;
     }
-    return false;
+    if(UseWalkUp98())return true;
+    return SitOnBench();
 }
