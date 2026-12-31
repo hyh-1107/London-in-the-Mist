@@ -1,8 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 
-// Course definitions are immutable. All lengths in centimetres. Only lane 0 is
-// used by the public street services. A race owns its optional line and props.
+// All race data are independent of the public street services. Units are cm.
 namespace ThamesCircuit96
 {
     constexpr int MaxCourses98=14;
@@ -37,6 +36,15 @@ namespace ThamesCircuit96
             return Position-FMath::FloorToDouble(Position/L)*L;
         }
     };
+    // Both the physical lamp lenses and the start overlay use this same optical centre.
+    FVector Signal106(const FLine98& Line,int Lens);
+    // Final chicanes end on narrower streets than the grid. These portal
+    // setbacks were checked against local wheel/support clearances (goal106).
+    inline double PortalWidth106(int Course)
+    {
+        return Course==3?290.:Course==4?270.:Course==5?225.:255.;
+    }
+    inline double FinalApproach106(int Course){return Course==7?750.:600.;}
     struct FInside99
     {
         int Course;
@@ -47,6 +55,48 @@ namespace ThamesCircuit96
         double Saved()const{return End-Start-Path.Length;}
         bool Has(double D)const{return D>Start&&D<End;}
     };
+    struct FSpan106
+    {
+        uint32 Way;
+        double From,To;
+        const TCHAR* Label;
+        const int8* Bank;
+        int Last;
+        int Side;
+        double Enter,Exit,OpenIn,OpenOut;
+        bool Covers(double S)const{return S>=From && S<=To;}
+        double Cross(double S)const
+        {
+            const double A=FMath::Clamp((S-From)/(To-From),0.,1.)*Last;
+            const int I=FMath::Min(int(A),Last-1);
+            return FMath::Lerp(double(Bank[I]),double(Bank[I+1]),A-I)/700.;
+        }
+        double Half(double S)const
+        {
+            if(Way)return 214.;
+            const double D=FMath::Max(0.,FMath::Min(S-From,To-S));
+            if(D<1400.)return 180.+D*.02;
+            if(D<5300.)return 208.+87.*(D-1400.)/3900.;
+            return 295.+33.*FMath::Min(1.,(D-5300.)/6200.);
+        }
+    };
+    struct FFoot106 {double From,To,Z;};
+    struct FBrief106
+    {
+        const TCHAR* Code;
+        uint32 Hue;
+        int Grade,Turns,Hairpins,Climb,Top,Over,Index,N,FirstFoot,FeetCount;
+    };
+    struct FContact106
+    {
+        const FSpan106* Deck=nullptr;
+        FVector Centre=FVector::ZeroVector,Tangent=FVector::ForwardVector,Side=FVector::RightVector;
+        double Arc=0.,Bank=0.,Lateral=0.,Height=0.,Grade=0.,Width=0.;
+    };
+    TConstArrayView<FSpan106> Decks106(int Course);
+    TConstArrayView<FFoot106> Seats106(int Course);
+    const FBrief106& Brief106(int Course);
+    const FSpan106* Deck106(int Course,double Arc,uint32 Ways);
     TConstArrayView<FInside99> Inside99(int Course);
     const FRoute98& Tour98(int Index);
     int RaceCount98();
@@ -63,7 +113,7 @@ uint32 GiftHue99(EGift98 Kind);
         FVector At=FVector::ZeroVector,Dir=FVector::ForwardVector;
         bool Cut=false,Spent=false;
     uint32 Branch=0;
-    double Radius=0.,Slope=0.;
+    double Radius=0.,Slope=0.,Cross106=0.;
     bool Track99(const FRoute98& Route,bool Shortcut,uint32 Paths,TConstArrayView<FInside99> Inner)const{
         if(Cut!=(Shortcut&&Route.InFork(Arc)))return false;
         if(Branch)return (Branch&Paths)!=0;

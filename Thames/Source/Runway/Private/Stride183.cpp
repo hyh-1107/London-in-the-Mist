@@ -1,6 +1,7 @@
 // Evaluate the four tracks directly from UE animation assets. One normalized phase
 // ties left and right contacts together even when the two clips differ in length.
 #include "Gait183.h"
+#include "Travel198.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimationPoseData.h"
@@ -11,6 +12,18 @@
 #include "Resident199.h"
 #include "Proportion199.inl"
 #include "CityPose104.inl"
+
+bool UTravel198::ShoePair107(TArrayView<const FTransform> Pose,bool Female,float* Out)const
+{
+    if(!bValid||Crossing>.001f||Pose.Num()!=123||!Out)return false;
+    // Same weighted heel, sole and toe pins as the ground IK. Query after
+    // RefreshStudy on the game thread, without a trace or copying the pose.
+    const double L=Female?Floor183::Contact(Pose,55,Sole183::FL):Floor183::Contact(Pose,55,Sole183::ML);
+    const double R=Female?Floor183::Contact(Pose,108,Sole183::FR):Floor183::Contact(Pose,108,Sole183::MR);
+    Out[0]=float(L)-FitHeight[0]*(1.f-Air);
+    Out[1]=float(R)-FitHeight[1]*(1.f-Air);
+    return FMath::IsFinite(Out[0])&&FMath::IsFinite(Out[1]);
+}
 
 struct FTwoStepProxy183 final: FAnimInstanceProxy
 {

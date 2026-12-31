@@ -29,7 +29,7 @@ void AThamesWalker::ForkKey98()
 void AThamesWalker::GiftKey98()
 {
     using ThamesCircuit96::EGift98;
-    if(!Ride96.InMotion())return;
+    if(!Ride96.InMotion()||Ride96.Holding106()||!Ride96.Items107())return;
     auto& F=Ride96.Fx;
     switch(F.Pocket)
     {
@@ -167,12 +167,13 @@ void AThamesWalker::RaceRejoin98(bool Missed)
     const bool Merged99=C.Fx.PassedCut&&Saved>=R.Merge;
     C.Phase=EPhase::Free;
     HomeTransfer96({Stop,Yaw},Missed?TEXT("落点未稳    /    返回岔口前    +3 秒"):TEXT("检查点恢复    /    练习    +3 秒"),-6.);
+    if(Deck106(C.Course,Saved,C.Fx.Ways))bStand=false;
     C.Fx.Rejoin();
     if(Merged99)C.Fx.WantCut=C.Fx.TookOff=C.Fx.Touched=C.Fx.PassedCut=true;
     C.Staging=Stop;C.SavedEnergy=Reserve;
     C.Lap=OldLap;C.Time=OldTime+3.;C.Phase=EPhase::Arrive;
     C.Arc=C.High=Saved;C.Error=C.GateTimer=C.ReadyFor=0.;C.Cap=2850.;
-    Life.ClosedRoad96=C.Course>=3?3:C.Course==1?1:2;
+    Life.ClosedRoad96=3;
     THAMES_EVENT96(Display,TEXT("THAMES_RIDE96 rejoin=%d gate=%d time=%.4f missed=%d"),C.Course+1,C.Passed,C.Time,Missed);
 }
 
@@ -196,7 +197,7 @@ bool AThamesWalker::TrackKit98(double Before,double Dt)
         if((F.Entered&J.Bit)&&!(F.Completed&J.Bit)&&Before<J.End&&C.Arc>=J.End&&C.Error<260.){
             F.Completed|=J.Bit;
             THAMES_EVENT96(Display,TEXT("R99 inner_end route=%d bit=%u gap=%.1f saving=%.2f"),C.Course+1,J.Bit,C.Error,J.Saved()*.01);
-            if(J.Saved()<=80.&&(F.Crossed99&J.Bit)&&!Life.Rig.Bike.bBrake){
+            if(C.Items107()&&J.Saved()<=80.&&(F.Crossed99&J.Bit)&&!Life.Rig.Bike.bBrake){
                 F.Push=FMath::Max(F.Push,2.65);F.Pulse=.73;
                 auto& Drive99=Life.Rig.Bike.Drive;
                 Drive99.reserve=FMath::Min(1.,Drive99.reserve+.070);
@@ -206,19 +207,17 @@ bool AThamesWalker::TrackKit98(double Before,double Dt)
         }
     }
     const auto& Bike99=Life.Rig.Bike;
+    C.Kick107=FMath::Max(0.,C.Kick107-Dt);
     // No reward for simply holding the sprint key through automatic braking.
     if(C.Arc>Before&&!bInAir&&F.ExitWait<=0.&&!F.OnDeck&&!F.OnPier){
-        if(Bike99.bBrake&&Bike99.Speed>410.&&
-            (F.Bend>.094||FMath::Abs(Bike99.Roll)>12.))F.ExitTime=2.1;
         F.DraftTime=FMath::Clamp(F.DraftTime+Dt*(C.Shelter>.14?1.:-1.65),0.,2.3);
         if(F.DraftTime>=1.35)F.ReleaseTime=1.5;
         const bool Slip=F.ReleaseTime>0.&&C.Shelter<.12&&Bike99.bBoost;
-        const bool Apex=F.ExitTime>0.&&Bike99.bBoost&&F.Bend<.08&&FMath::Abs(Bike99.Roll)<13.;
-        if((Slip||Apex)&&C.Error<172.){
-            F.Push=FMath::Max(F.Push,Slip?1.66:1.28);
+        if(Slip&&C.Error<595.){
+            C.Kick107=2.05;
             F.DraftTime=F.ReleaseTime=F.ExitTime=0.;F.ExitWait=3.9;F.Pulse=.65;
-            Notify(Slip?TEXT("出尾流    /    借势超车"):TEXT("出弯冲刺    /    抓住节奏"),1.1f);
-            THAMES_EVENT96(Display,TEXT("R99 attack=%s t=%.2f"),Slip?TEXT("draft"):TEXT("exit"),C.Time);
+            Notify(TEXT("出尾流    /    借势超车"),1.1f);
+            THAMES_EVENT96(Display,TEXT("R99 attack=draft t=%.2f"),C.Time);
         }
     }
     auto& Player99=Life.Rig.Bike;

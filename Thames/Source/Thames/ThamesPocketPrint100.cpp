@@ -110,10 +110,12 @@ namespace ThamesPocket
             Hit(Stow,280,720,105,53);
             Area(142,777,112,5,3,Shade,.92);
         }
+        #include "ThamesSleeve107.inl"
         void Desktop(const FString& Place,const FString& Sky,const FString& Calendar,bool Tube,int Done)const
         {
             T(Calendar,198,79,18.,Milk104,1,true,319);
             T(Place,198,121,31.,0x172C4B,1,true,347.);
+            Widget107();
             Area(23,251,350,42,21,0x112240,.64);
             Spot(45,272,5,Tube?0x69E2F1:0xFFC287);
             T(Sky,61,272,15.3,Milk104,0,true,139);
@@ -290,6 +292,9 @@ void AThamesWalker::PocketPaint100(FThamesInk& D)
         static const TCHAR* Days[]={TEXT("一"),TEXT("二"),TEXT("三"),TEXT("四"),TEXT("五"),TEXT("六"),TEXT("日")};
         const FString Day=FString::Printf(TEXT("%d 月 %d 日   星期%s"),Now.GetMonth(),Now.GetDay(),Days[int(Now.GetDayOfWeek())%7]);
         P.Desktop(InTube?FString(StopName(Soon)):Here.Name,InTube?FString(LineName):SkyTitle(),Day,InTube,SavedCount);
+    }
+    else if(H.App==EA::Music){
+        P.Records107(Options.Audio==2||Options.RadioVolume107<=0,Cycling());
     }
     else if(H.App==EA::Album){
         P.Head(TEXT("相册"),TEXT("CAMERA  ROLL"));
@@ -591,7 +596,7 @@ void AThamesWalker::PocketPaint100(FThamesInk& D)
         P.Key(PH::Resume,TEXT("回车    继续"),203,493,162,Snow,Lamp);
         P.T(Metro->Timing(),198,564,15,Cloud,1,true);
     }
-    P.Footer(Desk);
+    if(H.App!=EA::Music||!Cycling())P.Footer(Desk);
     if(InTube)TravelBar(P,18,-62.);
     Notice(L+198,Y+67);
 }

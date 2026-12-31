@@ -41,6 +41,25 @@ inline void Draw(FThamesInk& D,const FThamesCycle& Bike,const ThamesCircuit96::F
     const bool Icon=Full||Left>.0||Wing;
     Shade(D,X+155.,Y+78.,668.,Icon?435.:348.,.72f);
     Shade(D,X+137.,Y+75.,485.,308.,.36f);
+    if(On&&!Icon&&Race.Format!=0&&Race.Phase==ThamesCircuit96::EPhase::Run){
+        const bool Kicking=Race.Kick107>0.,Armed=Kit.ReleaseTime>0.;
+        const double Wake=FMath::Clamp(Kicking?Race.Kick107/2.05:Armed?1.:Kit.DraftTime/1.35,0.,1.);
+        if(Wake>.01||Race.Shelter>.06){
+            const double Row=Y-36.;
+            const uint32 Hue=Kicking?Sun:Armed?Porcelain:0x80DAFF;
+            Shade(D,X+139.,Row,477.,99.,.49f);
+            for(int I=-1;I<=1;++I){
+                Stroke(D,X+2.,Row+I*7.,X+12.,Row+I*4.,Hue,1.9f,.86f);
+                Stroke(D,X+12.,Row+I*4.,X+26.,Row+I*4.,Hue,1.9f,.93f);
+            }
+            Cap(D,Kicking?TEXT("超车"):Armed?TEXT("就绪"):TEXT("尾流"),X+37.,Row,16.,Hue,0,true);
+            for(int I=0;I<12;++I){
+                const double Start=X+89.+I*10.;
+                Stroke(D,Start,Row+3.,Start+5.,Row-3.,Hue,3.1f,I<Wake*12.?1.f:.27f);
+            }
+            Cap(D,Kicking?FString::Printf(TEXT("%.1fs"),Race.Kick107):Armed?FString(TEXT("Shift")):FString::Printf(TEXT("%d%%"),FMath::RoundToInt(Wake*100.)),X+281.,Row,16.,Hue,2,true);
+        }
+    }
     if(Icon){
         const auto K=Full?Kit.Pocket:Wing?EGift98::Wing:Current;
         const double Row=Y-35.;

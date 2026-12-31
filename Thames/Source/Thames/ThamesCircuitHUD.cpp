@@ -17,18 +17,10 @@ namespace ThamesCircuit96
     // Distinct personal bests and road-dependent medal splits for each chassis.
 static int32 Goal99(int32 Track,int32 Chassis,int32 Medal99)
 {
-    static constexpr float Seconds[][4]={
-        {21.4f,20.8f,20.2f,19.4f},{36.3f,34.4f,34.9f,35.2f},
-        {86.f,82.f,79.f,77.f},{38.f,35.7f,36.3f,37.5f},
-        {36.f,34.2f,34.7f,35.6f},{41.f,38.8f,39.6f,40.9f},
-        {28.8f,27.f,27.6f,28.4f},{32.6f,30.3f,31.f,32.2f},
-        {115.f,108.f,104.f,102.f},{320.f,307.f,288.f,279.f}
-    };
-    if(Track<0||Track>=int32(UE_ARRAY_COUNT(Seconds)))return 100*Tour98(Track).Target[Medal99];
-    const float Factor=Medal99==2?1.62f:Medal99==1?1.24f:1.f;
-    constexpr float Extra102[]={1.19f,.987f,1.12f,.978f};
-    const float Base=Chassis>=4&&Chassis<8?Seconds[Track][0]*Extra102[Chassis-4]:Seconds[Track][FMath::Clamp(Chassis,0,3)];
-    return FMath::RoundToInt(100.f*Base*Factor);
+    // Targets belong to this circuit book. Shorter or retired routes have
+    // no role in these times, and each bicycle keeps its own timing class.
+    constexpr double Factor[]={1.,.966,.919,.896,1.19,.987,1.12,.927};
+    return FMath::RoundToInt(100.*Tour98(Track).Target[FMath::Clamp(Medal99,0,2)]*Factor[FMath::Clamp(Chassis,0,7)]);
 }
 static FString Medal(int32 Track,int32 Chassis,double Time)
     {

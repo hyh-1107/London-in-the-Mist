@@ -32,7 +32,7 @@ struct FThamesOptions
     int32 TrialLampLimit=-1;
     const TCHAR* WalkName() const {return WalkStyle==0?TEXT("精细"):WalkStyle==1?TEXT("均衡"):TEXT("流畅");}
     int32 Preset=0;
-    int32 Audio=0,CycleVolume105=60;
+    int32 Audio=0,CycleVolume105=60,RadioVolume107=50;
     bool bStill100=false;
     int32 Cap=0;
     // Negative selects the calibrated cap. Manual targets remain absolute

@@ -2,14 +2,17 @@
 #include "ThamesEvents96.h"
 #include "ThamesWalker.h"
 #include "GameFramework/PlayerController.h"
+#include "Camera/PlayerCameraManager.h"
+#include "ThamesSound.h"
 #include "Misc/ConfigCacheIni.h"
 
 namespace ThamesCircuit96
 {
     static const TCHAR* const Section=TEXT("Thames.Rider96");
     FString FCircuit::RecordKey(int Track)const{
-        const auto Base=FString::Printf(TEXT("Banks99_%d_%d_%d_%d"),Track,int(Style),int(bAssist),Chassis99);
-        return Ratio102==1?Base:Base+FString::Printf(TEXT("_D%d"),Ratio102);
+        const auto Base=FString::Printf(TEXT("%s_%d_%d_%d_%d"),bKit107?TEXT("Regent107B"):TEXT("Regent107A"),Track,int(Style),int(bAssist),Chassis99);
+        const FString ClassKey=Ratio102==1?Base:Base+FString::Printf(TEXT("_D%d"),Ratio102);
+        return (!Items107()||Opening==EGift98::Gust)?ClassKey:ClassKey+FString::Printf(TEXT("_K%d"),int(Opening));
     }
     void FCircuit::Refresh(bool Test){
         for(int i=0;i<MaxCourses98;++i){Best[i]=0.;for(double& S:Splits[i])S=0.;}
@@ -43,8 +46,10 @@ namespace ThamesCircuit96
         bNewBest=Best[Course]==0.||Time<Best[Course];
         if(!bNewBest)return;
         Best[Course]=Time;
+        const double Started106=FPlatformTime::Seconds();
         SaveTape(Test);
         FString Value;
+        Value.Reserve(Count*15);
         for(int32 I=0;I<Count;++I)
         {
             Splits[Course][I]=Current[I];
@@ -53,8 +58,12 @@ namespace ThamesCircuit96
         }
         if(!Test)
         {
+            const double Index106=FPlatformTime::Seconds();
             GConfig->SetString(Section,*RecordKey(Course),*Value,GGameUserSettingsIni);
             GConfig->Flush(false,GGameUserSettingsIni);
+            const double Completed106=FPlatformTime::Seconds();
+            THAMES_EVENT96(Display,TEXT("R106 PB course=%d enqueueMs=%.3f configMs=%.3f"),Course+1,
+                1000.*(Index106-Started106),1000.*(Completed106-Index106));
         }
     }
     bool FCircuit::Choose(const FThamesLife& Life,int32 Track)
@@ -62,31 +71,13 @@ namespace ThamesCircuit96
         if(Track<0||Track>=RaceCount98())return false;
         Course=Track;Count=Meta().Count;
         if(Count<=0||Count>MaxGates98)return false;
-        if(Track>=3)
-        {
-            Run=INDEX_NONE;Start=0.;
-            Length=Meta().Road.Length;
-            if(Meta().Road.Last<3||Length<1000.)return false;
-            Pitch=Length/Meta().Road.Last;
-        }
-        else
-        {
-            // A kerb or road layout adjustment can legitimately change loop length.
-            // Bind to the service identifier instead of guessing it from dimensions.
-            const FName Route(Track==1?TEXT("88 / B"):TEXT("Bridge commuter"));
-            Run=Life.Runs95.IndexOfByPredicate([Route](const FThamesLife::FRun95& R)
-            {return R.Tag==1&&R.Service==Route&&R.Pitch>1.&&R.Loop>42000.&&R.Course.Num()>80;});
-            if(Run==INDEX_NONE)return false;
-            auto& Lane=Life.Runs95[Run];
-            Course=Track;
-            Start=Track==1?2520.:Track==0?5030.:10200.;
-            Length=Track==0?42000.:Lane.Loop;
-            Pitch=Lane.Pitch;
-        }
-        Fx=FExtras98{};
+        Run=INDEX_NONE;Start=0.;Length=Meta().Road.Length;
+        if(Meta().Road.Last<3||Length<1000.)return false;
+        Pitch=Length/Meta().Road.Last;
         if(Meta().Sprint&&Format>1)Format=1;
         Arc=High=Time=Feedback=Error=ReadyFor=GateTimer=DeltaPB=0.;
-        Cap=2850.;Passed=0;bNewBest=false;Eligible=true;
+        Presentation106=Wait106=Pulse106=Edge106=WallCooldown106=0.;Cue106=LastSpan106=-1;EdgeHits106=0;
+        Cap=2850.;Kick107=0.;Passed=0;bNewBest=false;Eligible=true;
         Lap=0;Laps=Rounds(Track);Place=1;Shelter=Distance=Peak=0.;SavedEnergy=1.;
         Tape.Reset();Playback.Reset();Cursor=0;GhostAt=0.;
         return true;
@@ -127,6 +118,8 @@ void AThamesWalker::OpenCircuit96()
         THAMES_EVENT96(Display,TEXT("THAMES_PROFILE96 times=%.4f/%.4f/%.4f"),Ride96.Best[0],Ride96.Best[1],Ride96.Best[2]);
     BeginStay96(ThamesStay96::EPanel::Ride);
     Stay96.Choice=Ride96.Selected;
+    Stay96.Bike106=Ride96.Chassis99;
+    THAMES_EVENT96(Display,TEXT("R106 sheet=1 track=%d bike=%d"),Stay96.Choice+1,Stay96.Bike106);
 }
 void AThamesWalker::RideKeys96(APlayerController* PC,FKey Intent)
 {
@@ -158,33 +151,90 @@ void AThamesWalker::RideKeys96(APlayerController* PC,FKey Intent)
         if(C.PauseAction99)THAMES_EVENT96(Display,TEXT("R99 request=%d"),C.PauseAction99);
         return;
     }
-    if(Key(EKeys::N)){EndStay96(false);return;}
-    if(Key(EKeys::H)){C.Guide102=(C.Guide102+2)%3;return;}
-    if(Key(EKeys::X)){
-        C.Opening=ThamesCircuit96::EGift98(1+int(C.Opening)%ThamesCircuit96::LootCount99);return;
+    // The track index remains live until the final confirmation. No transfer or
+    // preference write happens while browsing or stepping back through the grid.
+    using namespace ThamesCircuit96;
+    auto& St=Stay96;
+    auto& G=Garage102;
+    auto StepPage=[&](int To){
+        const bool WasBike=St.BikeSheet106();
+        if(WasBike)G.Release();
+        St.Back106=To<St.Sheet106;St.Sheet106=To;St.Time=0.f;
+        if(Ambience)Ambience->ChangeSheet106(St.Back106);
+        UI.Begin();UI.Deferred=0;
+        if(St.BikeSheet106()){
+            G.Release();
+            for(int I=0;I<ThamesCycles102::Count;++I)G.Slots[I].Read(Options.Tune102[I]);
+            for(int I=0;I<6;++I)G.Exhibit.Assets[I]=Life.Rig.Bike.Assets[I];
+            G.Row=0;G.bClean=G.bDrag=false;G.ResetView();
+            G.Angle=UI.bReduced100?10.:31.;G.Aim=10.;
+            G.Base=FVector(Feet.X,Feet.Y,-5590.);
+            G.Exhibit.Drive.model99=St.Bike106;
+            G.Exhibit.Active=true;G.Exhibit.CrankAngle=1.05;
+            G.Stage(this);
+            C.Chassis99=St.Bike106;C.Ratio102=G.Slots[St.Bike106].Ratio;
+            C.Refresh(Ephemeral96());
+        }
+        if((WasBike||St.BikeSheet106())&&PC&&PC->PlayerCameraManager)PC->PlayerCameraManager->SetGameCameraCutThisFrame();
+        THAMES_EVENT96(Display,TEXT("R106 sheet=%d track=%d format=%d style=%d assist=%d guide=%d gift=%d bike=%d back=%d"),
+            St.Sheet106+1,St.Choice+1,C.Format,int(C.Style),int(C.bAssist),C.Guide102,int(C.Opening),St.Bike106,int(St.Back106));
+    };
+    if(Key(EKeys::Escape)||Key(EKeys::BackSpace)||Key(EKeys::N)){
+        if(St.Sheet106&&!Key(EKeys::N))StepPage(St.Sheet106-1);
+        else {
+            THAMES_EVENT96(Display,TEXT("R106 browse exit selected=%d equipped=%d"),St.Bike106,Options.Bike99);
+            EndStay96(false);
+        }
+        return;
     }
-    if(!Ride96.Active()&&Key(EKeys::Z)){
-        Ride96.Style=static_cast<LondonRide::Mode>((int(Ride96.Style)+1)%3);
-        Ride96.bAssist=Ride96.Style!=LondonRide::Mode::Manual;
-        Ride96.Refresh(Ephemeral96());return;
-    }
-    if(!Ride96.Active()&&Key(EKeys::G)){Ride96.Format=(Ride96.Format+1)%(ThamesCircuit96::Tour98(Stay96.Choice).Sprint?2:3);return;}
-    if(!Ride96.Active()&&Key(EKeys::T)&&Ride96.Style!=LondonRide::Mode::Manual){
-        Ride96.bAssist=!Ride96.bAssist;Ride96.Refresh(Ephemeral96());return;
-    }
-    if(Key(EKeys::E)||Key(EKeys::Enter)||Key(EKeys::SpaceBar))
-    {
-        const int Selected=Stay96.Choice;
+    if(Key(EKeys::E)||Key(EKeys::Enter)||Key(EKeys::SpaceBar)){
+        if(St.Sheet106<3){StepPage(St.Sheet106+1);return;}
+        const int Selected=St.Choice;
+        C.Chassis99=St.Bike106;C.Ratio102=G.Slots[C.Chassis99].Ratio;
+        C.Refresh(Ephemeral96());
+        if(Options.Bike99!=C.Chassis99){Options.Bike99=C.Chassis99;Options.Write();}
         EndStay96(true);
         StartCircuit96(Selected);return;
     }
-    const int Step=int(Key(EKeys::D)||Key(EKeys::Down)||Key(EKeys::Right)||Key(EKeys::MouseScrollDown))-
-                   int(Key(EKeys::A)||Key(EKeys::Up)||Key(EKeys::Left)||Key(EKeys::MouseScrollUp));
-    if(Step)
-    {
-        const int Count=ThamesCircuit96::RaceCount98();
-        Stay96.Choice=(Stay96.Choice+Step+Count)%Count;
-        if(ThamesCircuit96::Tour98(Stay96.Choice).Sprint&&Ride96.Format>1)Ride96.Format=1;
+    const int Across=int(Key(EKeys::D)||Key(EKeys::Right))-int(Key(EKeys::A)||Key(EKeys::Left));
+    const int Down=int(Key(EKeys::S)||Key(EKeys::Down)||Key(EKeys::Tab)||Key(EKeys::MouseScrollDown))-
+                   int(Key(EKeys::W)||Key(EKeys::Up)||Key(EKeys::MouseScrollUp));
+    const int Step=Across?Across:Down;
+    if(St.Sheet106==0){
+        const int Count=RaceCount98();
+        St.Choice=(St.Choice+Step+Count)%Count;
+        if(Tour98(St.Choice).Sprint&&C.Format>1)C.Format=1;
+    }else if(St.Sheet106==1){
+        const int Count=Tour98(St.Choice).Sprint?2:3;
+        C.Format=(C.Format+Count+(Key(EKeys::G)?1:Step))%Count;
+    }else if(St.Sheet106==2){
+        const int Rows107=C.bKit107?5:4;
+        St.Row106=FMath::Min(St.Row106,Rows107-1);
+        if(Down)St.Row106=(St.Row106+Down+Rows107)%Rows107;
+        if(Key(EKeys::Z))St.Row106=0;
+        else if(Key(EKeys::T))St.Row106=1;
+        else if(Key(EKeys::H))St.Row106=2;
+        else if(Key(EKeys::Y))St.Row106=3;
+        else if(Key(EKeys::X)){
+            if(!C.Items107())return;
+            St.Row106=Rows107-1;
+        }
+        const int Change=Across?Across:(Key(EKeys::Z)||Key(EKeys::T)||Key(EKeys::H)||Key(EKeys::X)||(Key(EKeys::Y))?1:0);
+        if(Change){
+            if(St.Row106==0){
+                C.Style=LondonRide::Mode((int(C.Style)+3+Change)%3);
+                C.bAssist=C.Style!=LondonRide::Mode::Manual;
+            }else if(St.Row106==1){
+                if(C.Style!=LondonRide::Mode::Manual)C.bAssist=!C.bAssist;
+            }else if(St.Row106==2)C.Guide102=(C.Guide102+3-Change)%3;
+            else if(St.Row106==3)C.bKit107=!C.bKit107;
+            else if(C.Items107())C.Opening=EGift98(1+(int(C.Opening)-1+Change+LootCount99)%LootCount99);
+        }
+    }else if(Step){
+        St.Bike106=(St.Bike106+Step+ThamesCycles102::Count)%ThamesCycles102::Count;
+        C.Chassis99=St.Bike106;C.Ratio102=G.Slots[St.Bike106].Ratio;
+        C.Refresh(Ephemeral96());
+        G.bDrag=false;
     }
 }
 void AThamesWalker::StartCircuit96(int32 Track)
@@ -194,22 +244,31 @@ void AThamesWalker::StartCircuit96(int32 Track)
     if(!Ride96.Choose(Life,Track)){Notify(TEXT("本地图未装入这条赛道"));return;}
     const FVector Origin=Ride96.At(Life,0.);
     const double Yaw=(Ride96.At(Life,281.)-Origin).Rotation().Yaw;
+    RaceContacts107(uint8(1u<<Track));
     HomeTransfer96({Origin,Yaw},TEXT("正在准备起点"),-6.);
     Watching96=INDEX_NONE;
     Ride96.Selected=Track;
     Ride96.LoadTape(Ephemeral96());
     for(int i=0;i<4;++i){
         auto& A=Ride96.Pack[i];
-        A.Progress=(i<2?265.+i*109.:-273.-(i-2)*156.);A.Lane=(i%2?1.:-1.)*98.;A.Pace=A.Ended=A.CacheSpeed=0.;A.LastCheck=-1;
+        A.Pace=A.Ended=A.CacheSpeed=A.Owed104=0.;A.LastCheck=-1;
         A.Man.Bike.Reset();A.Surge=0.;A.Air99=-1.;A.Cut=false;A.Ways=0;
-        if(Track>=3){A.Lane*=.71;A.Progress*=.83;}
+        A.Lane=(i%2?1.:-1.)*136.;A.Progress=(i<2?296.:-303.)+((i%2)?.5:-.5)*103.;
     }
     THAMES_EVENT96(Display,TEXT("R1 mode=%d format=%d laps=%d ghost=%d"),int(Ride96.Style),Ride96.Format,Ride96.Laps,Ride96.Playback.Num());
+    Ride96.Track107=Ride96.Order107.Shuffle(Ride96.Heard107);
+    Ride96.bMusic107=true;
+    const auto& Shuffle107=Ride96.Order107.Tracks;
+    THAMES_EVENT96(Display,TEXT("R107 queue=%d%d%d%d%d%d%d%d"),Shuffle107[0]+1,Shuffle107[1]+1,
+      Shuffle107[2]+1,Shuffle107[3]+1,Shuffle107[4]+1,Shuffle107[5]+1,Shuffle107[6]+1,Shuffle107[7]+1);
+    ++Ride96.RadioRev107;
+    Ride96.Heard107=-1;Ride96.Caption107=0.;
     Ride96.Phase=EPhase::Arrive;
     Ride96.Staging=Origin;
-    Life.ClosedRoad96=Track>=3?3:Track==1?1:2;
+    Life.ClosedRoad96=3;
     Ride96.SetMarks98(Life);
-    Ride96.Fx.Pocket=Ride96.Opening;
+    Ride96.Fx.Pocket=Ride96.Items107()?Ride96.Opening:ThamesCircuit96::EGift98::Strip;
+    THAMES_EVENT96(Display,TEXT("R107 start items=%d marks=%d pocket=%d"),int(Ride96.bKit107),Ride96.Fx.Marks.Num(),int(Ride96.Fx.Pocket));
     if(Ride96.Meta().Roof>0.)WarmRooftops();
     bLegends=true;
     THAMES_EVENT96(Display,TEXT("THAMES_RIDE96 start=%d %.2fm assist=%d"),Track+1,Ride96.Length*.01,Ride96.bAssist);
@@ -219,6 +278,7 @@ void AThamesWalker::StopCircuit96(bool Note)
     using namespace ThamesCircuit96;
     if(!Ride96.Active())return;
     THAMES_EVENT96(Display,TEXT("THAMES_RIDE96 release=%d gates=%d/%d %.2fm restore=%d"),Ride96.Course+1,Ride96.Passed,Ride96.Count,Ride96.Arc*.01,Life.ClosedRoad96);
+    const auto* Exit106=Note&&Ride96.InMotion()?Deck106(Ride96.Course,Ride96.Arc,0):nullptr;
     RemoveRaceKit98();
     Ride96.ClearPack();
     Ride96.Phase=EPhase::Free;
@@ -227,6 +287,15 @@ void AThamesWalker::StopCircuit96(bool Note)
     Ride96.Shelter=0.;Ride96.Cue102={};
     if(!Ride96.Eligible)Ride96.Refresh(Ephemeral96());
     Life.ClosedRoad96=0;
+    RaceContacts107(0);
+    if(Exit106){
+        const double D=Ride96.Arc-Exit106->From<Exit106->To-Ride96.Arc?Exit106->From-1460.:Exit106->To+1460.;
+        const FVector Return=Ride96.Meta().Road.Sample(D);
+        const double Bearing=(Ride96.Meta().Road.Sample(D+86.)-Return).Rotation().Yaw;
+        HomeTransfer96({Return,Bearing},TEXT("已退出高架    /    回到引道路面"),-7.);
+        Ride96.ReturnBike106=true;
+        return;
+    }
     if(Note)Notify(Cycling()?TEXT("已回到自由骑行    ·    N  选择赛道"):TEXT("已退出比赛    ·    N  选择赛道"),2.f);
 }
 void AThamesWalker::StepCircuit96(double Dt)
@@ -250,6 +319,11 @@ void AThamesWalker::StepCircuit96(double Dt)
         CreateRaceKit98();
         RoadGuide102(0.);
         RidePackStep(0.);
+        THAMES_EVENT96(Display,TEXT("R106 grid track=%d format=%d rider=%d ratio=%d pack=%d,%d,%d,%d gearing=%d,%d,%d,%d opening=%d style=%d assist=%d guide=%d"),
+            C.Course+1,C.Format,Life.Rig.Bike.Drive.model99,Life.Rig.Bike.Drive.Ratio102,
+            C.Pack[0].Man.Bike.Drive.model99,C.Pack[1].Man.Bike.Drive.model99,C.Pack[2].Man.Bike.Drive.model99,C.Pack[3].Man.Bike.Drive.model99,
+            C.Pack[0].Man.Bike.Drive.Ratio102,C.Pack[1].Man.Bike.Drive.Ratio102,C.Pack[2].Man.Bike.Drive.Ratio102,C.Pack[3].Man.Bike.Drive.Ratio102,
+            int(C.Fx.Pocket),int(C.Style),int(C.bAssist),C.Guide102);
         HintTime=IntroTime=0;
         THAMES_EVENT96(Display,TEXT("THAMES_RIDE96 ready=%d at %s yaw=%.2f"),C.Course+1,*Feet.ToString(),Look.Yaw);
         return;
@@ -268,20 +342,28 @@ void AThamesWalker::StepCircuit96(double Dt)
     SpawnTrail102(Dt);
     if(C.Phase==EPhase::Line)
     {
-        if(!Bike.bPedal||Bike.Speed<2.){
-            // Outfit loads are asynchronous. Finish mounting each waiting
-            // rider here, before the first metre, with the race clock held.
-            if(C.Format)RidePackStep(0.);
-            return;
-        }
-        if(!C.Format&&C.Time==0.)C.Tape.Add(FVector4(Feet,0.));
-        C.Phase=EPhase::Run;
+        if(C.Format)RidePackStep(0.);
+        if(C.Time>0.){
+            // A checkpoint recovery already paid its time penalty. No new grid.
+            C.Presentation106=FCircuit::Go106;C.Phase=EPhase::Run;
+        }else Countdown106(Dt);
+        return;
     }
     if(C.Phase!=EPhase::Run)return;
+    C.Caption107=FMath::Max(0.,C.Caption107-Dt);
+    C.WallCooldown106=FMath::Max(0.,C.WallCooldown106-Dt);
+    C.Pulse106=FMath::Max(0.,C.Pulse106-Dt);
     C.GateTimer=FMath::Max(0.,C.GateTimer-Dt);
     CheckFork98();
     const double Before=C.Arc;
     C.Locate(Life,Feet);
+    const auto* Elevated106=Deck106(C.Course,C.Arc,0);
+    const int Span106=Elevated106?int(Elevated106-Decks106(C.Course).GetData()):-1;
+    if(C.LastSpan106!=Span106){
+        C.LastSpan106=Span106;
+        if(Span106>=0)++C.Fx.Roofs;
+        THAMES_EVENT96(Display,TEXT("R106 link route=%d deck=%d meters=%.2f z=%.2f"),C.Course+1,Span106,C.Arc*.01,Feet.Z*.01);
+    }
     C.Time+=Dt;
     C.Distance+=FMath::Max(0.,C.Miles98(C.Arc,C.Fx.WantCut,C.Fx.Ways)-C.Miles98(Before,C.Fx.WantCut,C.Fx.Ways));
     if(TrackKit98(Before,Dt))return;
@@ -293,11 +375,26 @@ void AThamesWalker::StepCircuit96(double Dt)
     const double Away=FVector::DistSquared2D(Gate,Feet);
     if(C.Error>3400.||Away>FMath::Square(FMath::Max(19800.,C.Length/C.Count+3600.)))
     {RaceRejoin98(false);return;}
-    if(C.Arc>=Target-4.&&C.Arc>Before&&Away<=FMath::Square(549.)&&FMath::Abs(Feet.Z-Gate.Z)<(C.Fx.TookOff&&C.Fx.WantCut&&C.Meta().InFork(Target)?362.:265.))
+    // A jump can clear the timing plane on an exposed downhill. Keep the
+    // directional crossing and adjacent arc strict even when the deck falls
+    // faster than the bike. A rider on a different layer cannot trigger it.
+    const bool Street107=!Deck106(C.Course,Target,C.Fx.Ways);
+    const bool Jumped106=bInAir&&Before<=Target&&C.Arc>=Target-4.&&AirAge<6.5&&
+        Feet.Z>=Gate.Z-68.&&C.Error<(Street107?1170.:442.)&&C.Arc-Target<396.;
+    if(C.Arc>=Target-4.&&C.Arc>Before&&Away<=FMath::Square(Street107?1350.:549.)&&
+       (Jumped106||FMath::Abs(Feet.Z-Gate.Z)<(C.Fx.TookOff&&C.Fx.WantCut&&C.Meta().InFork(Target)?362.:265.)))
     {
         const int I=C.Passed++;
         const double Clock=C.Time-FMath::Clamp((C.Arc-Target)/FMath::Max(.01,C.Arc-Before),0.,1.)*Dt;
         C.Current[I]=Clock;
+        if(C.Format&&ThamesEvents96::Active()&&(I%5==0||C.Passed==C.Count)){
+            const double Ours106=C.Lap*C.Length+Target;
+            for(int J=0;J<4;++J){
+                const auto& Paced=C.Pack[J];
+                THAMES_EVENT96(Display,TEXT("R106 gap course=%d lap=%d gate=%d t=%.3f id=%d delta=%.2f kph=%.1f reserve=%.3f model=%d line=%u"),
+                    C.Course+1,C.Lap+1,C.Passed,Clock,J,(Paced.Progress-Ours106)*.01,Paced.Pace*.036,Paced.Man.Bike.Drive.reserve,Paced.Man.Bike.Drive.model99,Paced.Ways);
+            }
+        }
         C.GateTimer=1.35;
         C.DeltaPB=C.Best[C.Course]>0.?Clock-C.Splits[C.Course][I]:0.;
         THAMES_EVENT96(Display,TEXT("THAMES_RIDE96 pass %d/%d time=%.3f lateral=%.1f cm blocked=%d"),C.Passed,C.Count,Clock,C.Error,Blocked);
@@ -317,6 +414,16 @@ void AThamesWalker::StepCircuit96(double Dt)
             C.ClearPack();
             C.Phase=EPhase::Finish;
             C.Feedback=7.5;
+            // The scoreboard has its own short roll-out. Probe the actual bike envelope once
+            // after the clock has stopped. Keep 2.4 m clear for the front wheel and residual steer.
+            const FVector Heading106=FRotator(0.,Bike.Heading,0.).Vector();
+            constexpr double LookAhead106=1900.;
+            double Clear106=1.;
+            const int32 Type106=LaneContact104(Feet,Heading106,Heading106*LookAhead106,Bike.Grade,false,Clear106);
+            const double Room106=FMath::Clamp(LookAhead106*Clear106-240.,145.,1340.);
+            Life.Rig.Bike.RunoutBrake106=FMath::Max(1100.,FMath::Square(Bike.Speed)/(2.*Room106));
+            THAMES_EVENT96(Display,TEXT("R106 runout course=%d t=%.4f speed=%.2f type=%d clear=%.2f target=%.2f brake=%.2f"),
+                C.Course+1,double(CueAge),Bike.Speed,Type106,LookAhead106*Clear106,Room106,Bike.RunoutBrake106);
             THAMES_EVENT96(Display,TEXT("THAMES_RIDE96 complete=%d time=%.4f pb=%.4f"),C.Course+1,C.Time,C.Best[C.Course]);
         }
     }
@@ -338,7 +445,7 @@ double AThamesWalker::Guide96(double Manual)
     const double Decel=Wet>0.?788.:883.;
     // Keep the touchdown inside the measured straight. A nearby bypass
     // does not brake the rider if the takeoff belongs to another lane.
-    if(C.Course==3||C.Course==5||C.Course==7){
+    if(!C.Fx.Marks.IsEmpty()){
         const auto Branches=ThamesCircuit96::Inside99(C.Course);
         for(const auto& M:C.Fx.Marks){
             if(M.Spent||M.Kind!=ThamesCircuit96::EGift98::Ramp||M.Arc<C.Arc-320.||M.Arc>C.Arc+4400.)continue;
@@ -374,7 +481,6 @@ double AThamesWalker::Guide96(double Manual)
     // Once a gate is behind us, steering farther down the course makes a
     // manual return harder. Keep braking assistance and give the bars back.
     if(C.Arc>C.Gate(C.Passed+1)+198.){C.Cap=217.;return Manual;}
-    if(C.Error>196.)C.Cap=FMath::Min(C.Cap,480.);
     if(C.Fx.WantCut&&C.Meta().Roof>0.&&C.Fx.Touched)
     {
         const auto& M=C.Meta();

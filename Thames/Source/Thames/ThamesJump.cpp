@@ -47,10 +47,12 @@ void AThamesWalker::StopJump(bool Resolved)
 
 void AThamesWalker::RequestHop()
 {
-    if(bInAir||bWaiting||bFlying||bTour||bCamera||bHelp||bAtlas||LensDial>=0)return;
+    if(bInAir||bWaiting||bFlying||bTour||bCamera||bHelp||bAtlas||LensDial>=0||Ride96.Holding106())return;
     if(Ride96.InMotion()&&(Ride96.Fx.OnDeck||Ride96.Fx.OnPier))return;
     FVector Ground;
-    if(!Floor(Feet,Ground)||FMath::Abs(Feet.Z-Ground.Z)>5.||!CanStand(Ground)){
+    Ground=Feet;
+    const bool Launched106=Cycling()&&ContactDeck106(Feet,Ground.Z);
+    if(!Launched106&&(!Floor(Feet,Ground)||FMath::Abs(Feet.Z-Ground.Z)>5.||!CanStand(Ground))){
         if(!Cycling())return;
         // At the join between a tread and a riser, a tall step-up trace can
         // select the next tread. Recover the local tyre contact instead.
@@ -66,6 +68,10 @@ void AThamesWalker::RequestHop()
     AirAge=ArcTop=LandingDip=0;
     bInAir=true;
     Lift=Cycling()?435.:331.5;
+    if(Launched106){
+        const auto H=Ride96.Contact106(Life,Feet,Ride96.Arc,Ride96.Fx.Ways);
+        Lift+=FMath::Clamp(H.Grade*(Speed|H.Tangent)+H.Bank*(Speed|H.Side),-295.,675.);
+    }
     if(Cycling()){auto& B=Life.Rig.Bike;B.Flash=B.Wheelie99=B.Reverse99=B.StopHold99=0.;}
     ++Hops;
 }
@@ -122,6 +128,7 @@ void AThamesWalker::JumpMotion(float Delta)
         }
         const bool SecondSweep102=!AwaitingClearance102.IsNearlyZero();
         FVector D=Speed.GetSafeNormal2D()*Speed.Size2D()*Dt+AwaitingClearance102;
+        if(Cycling()&&Ride96.InMotion())D=RailMove106(D,Dt);
         AwaitingClearance102=FVector::ZeroVector;
         if(D.SizeSquared()>.000001)
         {
@@ -181,6 +188,17 @@ void AThamesWalker::JumpMotion(float Delta)
             }
             if(!Life.TrafficAhead(Feet,Feet+D)&&!Life.DoorBlocks(Feet,Feet+D))Feet+=D;
         }
+        // Evaluate relative descent even while rising in world Z. An uphill deck can
+        // meet a wheel before the apex. Never fall through it to a street underneath.
+        double RoadZ106=0.;
+        const bool Has106=Cycling()&&ContactDeck106(Feet,RoadZ106);
+        if(Has106&&Feet.Z+FMath::Min(0.,Dz)<=RoadZ106+.45&&
+            (Dz<=0.||Feet.Z<RoadZ106-.18||AirAge>.06)){
+            Feet.Z=RoadZ106;LastGood=Feet;LastGoodView=Look;
+            StopJump(true);LandingDip=1; ++Landings;
+            bFreeDrop=bRoofWalk=false;
+            break;
+        }
         if(Dz<=0)
         {
             // Sweep the soles through the actual descending interval. Never use
@@ -220,6 +238,7 @@ void AThamesWalker::JumpMotion(float Delta)
         // position while the lower pavement was still 1.5 m below the tyres.
         // Continue normal ballistic integration only over a verified surface.
         // This longer *look down* does not affect the swept landing interval.
+        if(Has106&&Feet.Z>=RoadZ106-2.&&AirAge<6.5)continue;
         if(bFreeDrop||bRoofWalk){
             if(Feet.Z< -2600.||AirAge>65.)Recover();
         }else if(AirAge>(Wing99?3.3:1.32)||Feet.Z<LaunchPoint.Z-(Wing99?460.:142.)){

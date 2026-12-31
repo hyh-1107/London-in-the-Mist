@@ -58,6 +58,11 @@ void AThamesHUD::DrawHUD()
         FThamesInk Paint(*this,*Canvas,P->UI,P->InkMasks);
         DrawStay96(*P,Paint);return;
     }
+    if(P->Ride96.Holding106())
+    {
+        FThamesInk Paint(*this,*Canvas,P->UI,P->InkMasks);
+        DrawCourse96(*P,Paint,false);return;
+    }
     if(P->UI.bMini&&P->bLegends&&!P->bFlying&&P->LensDial<0&&P->HighStreet)
     {
         FThamesInk D(*this,*Canvas,P->UI,P->InkMasks);

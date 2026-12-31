@@ -111,6 +111,7 @@ void FThamesOptions::Read()
             Tune105.SetStored(J,Setting);
         }
         GConfig->GetInt(SettingsKey,TEXT("Audio"),Audio,GGameUserSettingsIni);
+        GConfig->GetInt(SettingsKey,TEXT("RadioVolume107"),RadioVolume107,GGameUserSettingsIni);
         GConfig->GetInt(SettingsKey,TEXT("CycleVolume105"),CycleVolume105,GGameUserSettingsIni);
         GConfig->GetInt(SettingsKey,TEXT("Upscale"),Upscale,GGameUserSettingsIni);
         GConfig->GetInt(SettingsKey,TEXT("Output"),Resolution,GGameUserSettingsIni);
@@ -150,6 +151,7 @@ void FThamesOptions::Read()
     FParse::Value(Args,TEXT("THQuality="),Quality);
     FParse::Value(Args,TEXT("THAA="),Upscale);
     FParse::Value(Args,TEXT("THAudio="),Audio);Audio=FMath::Clamp(Audio,0,2);
+    RadioVolume107=FMath::Clamp(RadioVolume107,0,100);
     CycleVolume105=FMath::Clamp(CycleVolume105,0,100);
     FParse::Value(Args,TEXT("THRes="),Resolution);
     FParse::Value(Args,TEXT("THSky="),Weather);
@@ -191,6 +193,7 @@ void FThamesOptions::Write() const
     GConfig->SetInt(SettingsKey,TEXT("Upscale"),Upscale,GGameUserSettingsIni);
     GConfig->SetInt(SettingsKey,TEXT("Output"),Resolution,GGameUserSettingsIni);
     GConfig->SetInt(SettingsKey,TEXT("Audio"),Audio,GGameUserSettingsIni);
+    GConfig->SetInt(SettingsKey,TEXT("RadioVolume107"),RadioVolume107,GGameUserSettingsIni);
     GConfig->SetInt(SettingsKey,TEXT("CycleVolume105"),CycleVolume105,GGameUserSettingsIni);
     GConfig->SetInt(SettingsKey,TEXT("StreetActivity95"),Activity95,GGameUserSettingsIni);
     GConfig->SetInt(SettingsKey,TEXT("Weather"),BeforeTitle?BeforeTitle:Weather,GGameUserSettingsIni);

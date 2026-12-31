@@ -15,6 +15,7 @@
 #include "ThamesPhone100.h"
 #include "ThamesService102.h"
 #include "ThamesFolio102.h"
+#include "ThamesStride105.h"
 #include "ThamesWalker.generated.h"
 
 UCLASS()
@@ -49,6 +50,7 @@ class THAMES_API AThamesWalker : public APawn,public IWorldPartitionStreamingSou
     friend struct FThamesRig;
     friend struct FThamesMetro;
     friend struct FAcoustic100;
+    friend class UThamesSound;
     TSharedPtr<struct FThamesMetro> Metro;
     double RailAwait=0.;
 public:
@@ -83,6 +85,10 @@ private:
     UPROPERTY(Transient) TObjectPtr<class UTexture2D> HighStreet;
     UPROPERTY(Transient) TObjectPtr<class UTexture2D> InkMasks;
     UPROPERTY(Transient) TObjectPtr<class UTexture2D> RacePaper102;
+    UPROPERTY(Transient) TObjectPtr<class UTexture2D> Chart106;
+    int Loaded106=INDEX_NONE;
+    float Projection106[9]={};
+    void SelectChart106(int Pick);
     UPROPERTY(Transient) TObjectPtr<class UTexture2D> Logotype;
     UPROPERTY(Transient) TObjectPtr<class UTexture2D> Quay105;
     UPROPERTY(Transient) TObjectPtr<class UTexture2D> SkyPlates;
@@ -134,8 +140,7 @@ private:
     FRotator Look=FRotator::ZeroRotator,LastGoodView=FRotator::ZeroRotator;
     FVector2D LensShift=FVector2D::ZeroVector;
     float EyeHeight=168.2f,Fov=76,AvatarYaw=0,CurrentEye=0,StepPhase=0;
-    double StrideYaw105=0.;
-    int32 StrideKeys105=0;
+    ThamesStride105::FStride Gait105;
     float FollowArm=328.f,GoalFov=76;
     ThamesStay96::FState Stay96;
     FThamesFolio102 Folio102;
@@ -211,6 +216,7 @@ private:
     bool Ephemeral96() const { return (bBatch||Options.bTest)&&!Options.bTestProfile; }
     ThamesCircuit96::FCircuit Ride96;
     UPROPERTY(Transient) TObjectPtr<class UProceduralMeshComponent> RaceKit98;
+    UPROPERTY(Transient) TArray<TObjectPtr<class UProceduralMeshComponent>> Sections106;
     void CreateRaceKit98();
     void PickupMeshes99();
     // Short rolling road tape. Static samples persist while screen space and velocity change.
@@ -241,6 +247,11 @@ private:
     bool TrackKit98(double Before,double Dt);
     bool Ramp98(const FVector& Move,FVector& Result,double& Angle);
     bool RacePier98(double Top,double Bottom,double& Height);
+    FVector RailMove106(const FVector& Move,double Dt);
+    bool ContactDeck106(const FVector& P,double& Height,double* Angle=nullptr)const;
+    void StageCamera106(FMinimalViewInfo& Out);
+    void Countdown106(double Dt);
+    void TickLights106(int Stage);
     double SpeedKit98(double SpeedCm,double Old,double Dt,bool Brake,bool Pedal)const;
     void OpenCircuit96();
     void RideKeys96(APlayerController* PC,FKey Intent);
@@ -336,6 +347,9 @@ private:
     double NextCast100=0.,SlopeAge100=0.,Impact100=0.,SpeedAtContact100=0.;
     FVector SlideNormal100=FVector::UpVector;
     bool Chart100();
+    void RaceContacts107(uint8 Active);
+    float Unpark107=-1.f;
+    uint8 RoadMask107=0;
     void Fly100();
     FTransform Carrier100=FTransform::Identity;
     void FollowCarrier100();

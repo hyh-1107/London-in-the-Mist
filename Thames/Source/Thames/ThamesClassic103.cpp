@@ -225,6 +225,10 @@ bool FThamesRig::Classic103(const FVector& Origin,float Yaw,float Speed,float De
     const float YawTwist=FMath::Cos(P+.14f+.79f*R)*(5.1f+3.8f*R)*D;
     const float Tilt=-(2.8f*D+9.6f*R+Lean*4.1f+6.f*Lift+7.f*Impact+16.f*Brace+4.3f*Seat+Float*(3.5f-3.f*Heave100)+Jet*31.f+Drop*4.f);
     FStep Feet[2]={Step(Phase,R,Cycle,D,Lift,Seat,Turn,1),Step(Phase,R,Cycle,D,Lift,Seat,Turn,-1)};
+    if(bMeasureFeet&&!Bike.Active){
+        for(int S=0;S<2;++S)Sole107[S]=float(5.*(1.-Feet[S].Plant));
+        StepPhase107=Phase;SoleSource107=2;
+    }
     for(int Side=0;Side<2;++Side){
         auto& F=Feet[Side];const int S=Side?-1:1;
         const float Lag=FMath::Sin(Clock*1.52f+.55f*S);

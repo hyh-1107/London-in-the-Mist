@@ -4,6 +4,9 @@
 #include "ThamesEvents96.h"
 #include "ThamesReachAtlas.h"
 #include "Misc/FileHelper.h"
+#include "HAL/PlatformFileManager.h"
+#include "Misc/Compression.h"
+#include "Misc/Paths.h"
 #include "ThamesData.h"
 
 namespace ThamesArtwork
@@ -168,4 +171,29 @@ void FThamesInk::Icon(int32 Type,double L,double T,double R,uint32 C)
         case 26:Circle(0,0,5.1);for(int j=0;j<8;j++){double A=PI*j/4.;P(7.5*cos(A),7.5*sin(A),10.1*cos(A),10.1*sin(A));}break;
         default:Dot(L,T,R*.21,C);
     }
+}
+
+// One course plate is kept while choosing, released before entering the grid.
+// Header and decompression are bounded. Missing files use the vector road book.
+void AThamesWalker::SelectChart106(int Pick)
+{
+    if(Pick==Loaded106)return;
+    Chart106=nullptr;Loaded106=Pick;
+    if(Pick<0||Pick>8)return; // 8 is the shared studio illustration, never a race.
+    const FString Path=FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir()/TEXT("Atlas100")/FString::Printf(TEXT("Plan106_%d.bin"),Pick+1));
+    TUniquePtr<IFileHandle> Stream(FPlatformFileManager::Get().GetPlatformPhysical().OpenRead(*Path));
+    struct FPlateHeader{uint32 Code,Id,Width,Height;float Transform[9];uint32 Size;};
+    static_assert(sizeof(FPlateHeader)==56);
+    FPlateHeader H{};
+    if(!Stream||!Stream->Read(reinterpret_cast<uint8*>(&H),sizeof(H))||H.Code!=0x36303143||
+       H.Id!=uint32(Pick+1)||H.Width!=1888||H.Height!=1072||!H.Size||H.Size>8*1024*1024||
+       Stream->Size()!=int64(sizeof(H)+H.Size))return;
+    for(float U:H.Transform)if(!FMath::IsFinite(U)||FMath::Abs(U)>65536.f)return;
+    TArray<uint8> Packed,Surface;
+    Packed.SetNumUninitialized(H.Size);
+    Surface.SetNumUninitialized(H.Width*H.Height*4);
+    if(!Stream->Read(Packed.GetData(),Packed.Num())||
+       !FCompression::UncompressMemory(NAME_Zlib,Surface.GetData(),Surface.Num(),Packed.GetData(),Packed.Num()))return;
+    FMemory::Memcpy(Projection106,H.Transform,sizeof(H.Transform));
+    Chart106=ThamesArtwork::Texture(Surface,H.Width,H.Height,false);
 }

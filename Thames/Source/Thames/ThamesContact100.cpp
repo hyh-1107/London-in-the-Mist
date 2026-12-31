@@ -5,6 +5,7 @@
 #include "ThamesSupport100.h"
 #include "ThamesCycleBounds104.h"
 #include "ThamesBanks.h"
+#include "ThamesMeadow.h"
 #include "ThamesEvents96.h"
 #include "Misc/Paths.h"
 #include "Misc/CommandLine.h"
@@ -23,6 +24,7 @@ struct FDeckQuery100
 {
     TUniquePtr<IMappedFileHandle> File;
     TUniquePtr<IMappedFileRegion> Window;
+    TArray<uint8> Parking107;
     ThamesDeck::View Index;
     mutable ThamesDeck::Touch Last;
     mutable int64 Reads=0;
@@ -64,6 +66,7 @@ bool AThamesWalker::Chart100()
     }
     return Deck100->Index.root!=nullptr;
 }
+#include "ThamesContact107.inl"
 #include "ThamesLaneContact104.inl"
 bool AThamesWalker::Cast100(const FVector& A,const FVector& B,FVector& Q,FVector& N,int32& Surface,int32 Mask,double MinUp)const
 {

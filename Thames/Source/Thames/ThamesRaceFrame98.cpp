@@ -10,7 +10,7 @@ namespace ThamesRaceFrame98
     // Reuse the roadster's material palette. One short-lived draw section per race;
     // none of these elements is stored in the London partitions or the HLODs.
 #include "ThamesLamp98.inl"
-    enum :int { Lacquer=18, Black=12, Bright=20, Bronze=10, Rubber=19, Red=22, Chalk=21 };
+    enum :int { Lacquer=18, Black=12, Bright=20, Bronze=10, Rubber=19, Red=22, Chalk=21, Warning107=509, Marker107=473 };
     struct FFrame
     {
         FVector Origin;
@@ -18,7 +18,8 @@ namespace ThamesRaceFrame98
         TArray<int32> T;
         TArray<FVector2D> Albedo,Dye,Still;
         TArray<FProcMeshTangent> Tangents;
-        explicit FFrame(FVector Centre):Origin(Centre){}
+        bool RacePaint107=false;
+    explicit FFrame(FVector Centre):Origin(Centre){}
         void Quad(FVector A,FVector B,FVector C,FVector D,int Shade,FVector Face)
         {
             const FVector X=(B-A).GetSafeNormal();
@@ -31,7 +32,12 @@ namespace ThamesRaceFrame98
             {
                 V.Add(P-Origin);N.Add(Normal);
                 Albedo.Emplace(((P-A)|X)*.01,((P-A)|(Normal^X))*.01);
-                Dye.Emplace(80.5/512.,-Shade-.074);Still.Emplace(.9375,1.);
+                if(RacePaint107){
+                const int Ink107=Shade==Warning107||Shade==Marker107?Shade:Shade==Bright?346:Shade==Rubber?208:230;
+                Dye.Emplace((Ink107+.5)/512.,0.);
+            }
+            else Dye.Emplace(80.5/512.,-Shade-.074);
+            Still.Emplace(.9375,1.);
                 Tangents.Emplace(X,false);
             }
             if(Reverse)T.Append({Base,Base+2,Base+1,Base,Base+3,Base+2});
@@ -101,7 +107,7 @@ namespace ThamesRaceFrame98
         const FVector Up=FVector::UpVector,Y=Up^M.Dir;
         const int Plates99=Board?4:M.Cut?5:M.Branch?6:9;
         const double R=M.Radius;
-        auto P=[&](double A,double S,double H){return M.At+M.Dir*A+Y*S+Up*(H+A*M.Slope+(Board?(A/R+1.)*15.5:0.));};
+        auto P=[&](double A,double S,double H){return M.At+M.Dir*A+Y*S+Up*(H+A*M.Slope+M.Cross106*S+(Board?(A/R+1.)*15.5:0.));};
         // Sprint lanes are recessed pairs of directional blades. The tyre
         // path remains visible between them. A jump has a full load surface.
         if(Board){
@@ -133,14 +139,20 @@ namespace ThamesRaceFrame98
     }
 };
 }
+#include "ThamesViaduct106.inl"
+#include "ThamesBarricade107.inl"
 void AThamesWalker::CreateRaceKit98()
 {
     using namespace ThamesCircuit96;
-    const auto& C=Ride96;const auto& R=C.Meta();
+    auto& C=Ride96;const auto& R=C.Meta();
     if(RaceKit98||!C.InMotion())return;
     const auto* Bike=Life.Rig.Bike.Assets[0].Get();
     if(!Bike)return;
+    C.Rails107.Reset();
     ThamesRaceFrame98::FFrame Mesh(C.Staging);
+    ThamesRaceFrame98::FTube GridLight106(C.Staging);
+    ThamesRaceFrame98::GridFurniture106(Mesh,GridLight106,C);
+    ThamesRaceFrame98::Finish106(Mesh,GridLight106,C);
     for(const auto& M:C.Fx.Marks)
         if(M.Kind==EGift98::Strip||M.Kind==EGift98::Ramp)Mesh.Pad(M);
     if(R.Split())
@@ -165,9 +177,73 @@ void AThamesWalker::CreateRaceKit98()
     Kit->SetMaterial(0,Bike->GetMaterial(0));
     Kit->CreateMeshSection(0,Mesh.V,Mesh.T,Mesh.N,Mesh.Albedo,Mesh.Dye,Mesh.Still,
         TArray<FVector2D>(),TArray<FColor>(),Mesh.Tangents,false);
-    ThamesRaceFrame98::FTube(Mesh.Origin).Build(Kit,C,Life);
+    GridLight106.Build(Kit,C,Life);
+    ThamesRaceFrame98::Lenses106(Kit,C);
     Kit->RegisterComponent();
     Kit->SetComponentTickEnabled(false);
+    // Short independent bounds make frustum/occlusion culling effective on a
+    // 2 km bridge. Race fixtures are independent of London partition cells.
+    int Tri106=0;
+    for(const auto& Road106:Decks106(C.Course))
+    {
+        const int N=FMath::Max(1,FMath::CeilToInt((Road106.To-Road106.From)/39600.));
+        for(int Part=0;Part<N;++Part){
+            const FVector O106=C.Lane98(Life,FMath::Lerp(Road106.From,Road106.To,(Part+.5)/N),false,Road106.Way);
+            ThamesRaceFrame98::FFrame P106(O106);
+            ThamesRaceFrame98::FTube Edge106(O106);
+            ThamesRaceFrame98::Roadbed106(P106,Edge106,C,Life,Road106,Part,N);
+            auto* Section=NewObject<UProceduralMeshComponent>(this,NAME_None,RF_Transient);
+            Sections106.Add(Section);
+            Section->SetMobility(EComponentMobility::Movable);Section->SetCanEverAffectNavigation(false);
+            Section->SetCollisionEnabled(ECollisionEnabled::NoCollision);Section->SetGenerateOverlapEvents(false);
+            Section->SetCastShadow(false);Section->SetWorldLocation(O106);
+            Section->SetMaterial(0,Bike->GetMaterial(0));
+            Section->CreateMeshSection(0,P106.V,P106.T,P106.N,P106.Albedo,P106.Dye,P106.Still,
+                TArray<FVector2D>(),TArray<FColor>(),P106.Tangents,false);
+            Edge106.Flush99(Section);
+            Section->RegisterComponent();Section->SetComponentTickEnabled(false);
+            Tri106+=(P106.T.Num()+Edge106.Tri.Num())/3;
+        }
+    }
+    THAMES_EVENT96(Display,TEXT("R106 build course=%d sections=%d triangles=%d deck=%d"),C.Course+1,Sections106.Num(),Tri106,Decks106(C.Course).Num());
+    auto* Enamel107=Cast<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Thames/Surfaces/M_Solid.M_Solid")).ResolveObject());
+    if(!Enamel107)Enamel107=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Thames/Surfaces/M_Solid.M_Solid"));
+    int32 Links107=0,Groups107=0,GuardTriangles107=0;
+    const auto Mount107=[&](ThamesRaceFrame98::FFrame& Rail){
+        if(Rail.T.IsEmpty())return;
+        auto* Section=NewObject<UProceduralMeshComponent>(this,NAME_None,RF_Transient);
+        Sections106.Add(Section);
+        Section->SetMobility(EComponentMobility::Movable);
+        Section->SetCanEverAffectNavigation(false);
+        Section->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Section->SetGenerateOverlapEvents(false);
+        Section->SetCastShadow(false);Section->SetWorldLocation(Rail.Origin);
+        Section->SetMaterial(0,Enamel107?Enamel107:Bike->GetMaterial(0));
+        Section->CreateMeshSection(0,Rail.V,Rail.T,Rail.N,Rail.Albedo,Rail.Dye,Rail.Still,
+            TArray<FVector2D>(),TArray<FColor>(),Rail.Tangents,false);
+        Section->SetCullDistance(20700.f);
+        Section->RegisterComponent();Section->SetComponentTickEnabled(false);
+        ++Groups107;GuardTriangles107+=Rail.T.Num()/3;
+    };
+    int32 Current107=INDEX_NONE;
+    ThamesRaceFrame98::FFrame Block107(C.Staging);
+    for(const auto& Piece:ThamesRaceFrame98::Closures107){
+        if(Piece.Route!=C.Course)continue;
+        if(Current107!=Piece.Batch){
+            Mount107(Block107);
+            Block107=ThamesRaceFrame98::FFrame(Piece.A);
+            Block107.RacePaint107=Enamel107!=nullptr;
+            Current107=Piece.Batch;
+        }
+        ThamesRaceFrame98::Lock107(Block107,C.Rails107,Piece);
+        ++Links107;
+    }
+    Mount107(Block107);
+    THAMES_EVENT96(Display,TEXT("R107 guards route=%d links=%d sections=%d triangles=%d solids=%d"),
+        C.Course+1,Links107,Groups107,GuardTriangles107,C.Rails107.Segments.Num());
+    if(bBatch&&FParse::Param(FCommandLine::Get(),TEXT("THWheelAudit"))){
+        ThamesRaceFrame98::Check107(C.Rails107);
+    }
     int Boards99=0,Bands99=0;
     for(const auto& P:C.Fx.Marks){Boards99+=int(P.Kind==EGift98::Ramp);Bands99+=int(P.Kind==EGift98::Strip);}
     THAMES_EVENT96(Display,TEXT("R99 setup course=%d splits=%d boards=%d strips=%d items=%d"),C.Course+1,
@@ -180,6 +256,9 @@ void AThamesWalker::RemoveRaceKit98()
     ClearGuide102();
     EndTrail102();
     if(RaceKit98){RaceKit98->DestroyComponent();RaceKit98=nullptr;}
+    for(auto& Part106:Sections106)if(Part106)Part106->DestroyComponent();
+    Sections106.Reset();
+    Ride96.Rails107.Reset();
     // Leaving a timed ride on a temporary structure must not leave an
     // invisible bridge, a floating rider, or a race bonus on the street.
     if((F.OnDeck||F.OnPier)&&!bInAir)
@@ -250,11 +329,25 @@ void AThamesWalker::PickupMeshes99()
         const double Range99=FVector::Dist2D(Feet,M.At);
         const bool Empty99=F.Pocket==EGift98::Strip||(F.Magnet99>0.&&F.Extra99==EGift98::Strip);
         const double Pull99=Empty99?FMath::Clamp(1.-Range99/(F.Magnet99>0.?1670.:465.),0.,1.):0.;
-        const FVector Position=FMath::Lerp(M.At+FVector(0,0,109.+FMath::Sin(Beat)*7.),Feet+FVector(0,0,106.),.55*FMath::Square(Pull99));
-        const FRotator Angle99(3.+FMath::Sin(Beat)*3.,M.Dir.Rotation().Yaw+FMath::Sin(Beat*.47)*12.,FMath::Cos(Beat)*3.);
-        Gem99->SetWorldTransform(FTransform(Angle99,Position,FVector(1.+.13*Pull99)));
-        if(!Gem99->IsVisible())Gem99->SetVisibility(true);
-        if(!Claim102[Slot99]->IsVisible())Claim102[Slot99]->SetVisibility(true);
+        // A full pocket leaves an unclaimed token on the course. Once passed,
+        // it must not drift between a following camera and the rider. Keep
+        // the painted target and its swept pickup test at their exact anchor.
+        const double Ahead106=M.Arc-C.Arc;
+        const double Approach106=FMath::Min(Range99,Ahead106);
+        const double Rise106=FMath::SmoothStep(Empty99?62.:168.,Empty99?497.:725.,Approach106);
+        const FVector Aim106=FMath::Lerp(M.At,Feet,.55*FMath::Square(Pull99));
+        const FVector Position=Aim106+FVector(0,0,9.+Rise106*(100.+FMath::Sin(Beat)*7.));
+        // Bound apparent size in first person and when a wall compresses the chase camera.
+        const double Cap106=FMath::Max(0.,(FVector::Distance(Position,CameraPosition)-49.)/934.);
+        const double Scale106=FMath::Min(Cap106,Rise106*(1.+.13*Pull99));
+        const bool Face106=Scale106>.042;
+        if(Face106){
+            const FRotator Angle99(3.+FMath::Sin(Beat)*3.,M.Dir.Rotation().Yaw+FMath::Sin(Beat*.47)*12.,FMath::Cos(Beat)*3.);
+            Gem99->SetWorldTransform(FTransform(Angle99,Position,FVector(Scale106)));
+        }
+        if(Gem99->IsVisible()!=Face106)Gem99->SetVisibility(Face106);
+        const bool Spot106=Ahead106>=-195.;
+        if(Claim102[Slot99]->IsVisible()!=Spot106)Claim102[Slot99]->SetVisibility(Spot106);
         ++Slot99;
     }
     for(int S=Slot99;S<Pickup99.Num();++S){

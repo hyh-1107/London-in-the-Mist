@@ -101,7 +101,7 @@ void FThamesCycle::Reset()
     TricksLanded102=Trick99=LastTrick99=Chain99=0;
     Flow99=FoilTime99=Rise99=StopHold99=Reverse99=Stunt99=Reward99=ChainTime99=Wheelie99=0.;
     Offset100=Tap100=PitchTime100=Rattle100=Stuck100=Front100=Rear100=0.;
-    Slip105=FVector::ZeroVector;Skid105=YawKick105=Knock105=0.;
+    Slip105=FVector::ZeroVector;Skid105=YawKick105=Knock105=RunoutBrake106=0.;
     Speed=Steer=Roll=Grade=Wheel=CrankAngle=OrbitAge=Effort=0.;
     Hide();
 }
@@ -213,7 +213,13 @@ void AThamesWalker::ToggleCycle()
     Chart100();
     FTread100 Wheels;
     double Room104=1.;
-    if(!Floor(Feet,Contact)||!CanStand(Contact)||!CycleClear(Contact,Forward,Slope,true,&Wheels)||
+    const bool OnGrid106=Ride96.Phase==ThamesCircuit96::EPhase::Arrive&&Ride96.Time>0.&&ThamesCircuit96::Deck106(Ride96.Course,Ride96.Arc,Ride96.Fx.Ways);
+    if(OnGrid106){
+        Contact=Feet;
+        Slope=Ride96.Contact106(Life,Feet,Ride96.Arc,Ride96.Fx.Ways).Grade;
+        Slope=FMath::RadiansToDegrees(FMath::Atan(Slope));
+    }
+    if((!OnGrid106&&(!Floor(Feet,Contact)||!CanStand(Contact)||!CycleClear(Contact,Forward,Slope,true,&Wheels)))||
         LaneContact104(Contact,Forward,FVector::ZeroVector,Slope,true,Room104))
     {Notify(TEXT("空间不足    ·    请换个朝向或到开阔处骑车"));return;}
     B.Reset();B.Drive.model99=Options.Bike99;
@@ -229,6 +235,13 @@ void AThamesWalker::ToggleCycle()
 void AThamesWalker::PedalInput(float Dt,bool Push,bool Brake,double Side,bool Fast,bool Slow,bool Pan)
 {
     auto& B=Life.Rig.Bike;
+    const bool Finish106=Ride96.Phase==ThamesCircuit96::EPhase::Finish;
+    if(B.RunoutBrake106>0.&&!Finish106&&(Ride96.Active()||Push||Brake||FMath::Abs(Side)>.04))
+        B.RunoutBrake106=0.;
+    if(Ride96.Holding106()){
+        B.Speed=B.Reverse99=B.Roll=B.Steer=B.Nose=0.;B.bPedal=B.bBrake=B.bBoost=false;B.Support=1.;
+        B.Manual=false;Speed=FVector::ZeroVector;return;
+    }
     B.Flow99=FMath::Fmod(B.Flow99+B.Speed*Dt*.00114,1000.);
     B.Flash=FMath::Max(0.,B.Flash-Dt);
     B.Stuck100=FMath::Max(0.,B.Stuck100-Dt);
@@ -301,6 +314,15 @@ void AThamesWalker::PedalInput(float Dt,bool Push,bool Brake,double Side,bool Fa
         }
         return;
     }
+    const bool Runout106=Finish106||B.RunoutBrake106>0.;
+    if(Runout106)
+    {
+        // An early Esc must not release a rolling machine into a parked car.
+        // Keep wheel motion, grade and normal street collision all the way to rest.
+        Push=Fast=false;Brake=B.Speed>3.;Side=0.;
+        if(!Brake)B.Speed=0.;
+        B.Reverse99=0.;
+    }
     const bool Rocket99=Ride96.InMotion()&&Ride96.Fx.Nitro>0.;
     const double Top=LondonRide::SpeedRequest99(Push||Rocket99,Fast,Brake,Slow,Options.SpeedScale)*(Slow&&!Fast?1.:B.Drive.SpeedScale99());
     B.bPedal=Top>0.;B.bBrake=Brake;B.bBoost=B.bPedal&&Fast;
@@ -310,8 +332,28 @@ void AThamesWalker::PedalInput(float Dt,bool Push,bool Brake,double Side,bool Fa
     In.target=Top;In.wet=FMath::Clamp((double(Life.PooledWater)-.35)/.65,0.,1.);
     if(Ride96.InMotion()&&Ride96.Fx.Grip>0.)In.wet*=.095;
     In.pedal=B.bPedal;In.brake=Brake;In.sprint=B.bBoost;
+    In.peloton107=Ride96.InMotion();
+    if(In.peloton107){
+        if(!Fast&&Push&&!Brake&&!Slow)In.target*=1.156;
+        In.break107=Ride96.Kick107;
+    }
     In.draft=Ride96.InMotion()?(Ride96.Fx.Tunnel99>0.?1.:Ride96.Shelter):0.;In.mode=Ride96.Style;
+    // During assisted corner braking the rider is freewheeling, even if
+    // the sprint button is held. Do not spend sprint energy against a brake.
+    if(Ride96.Phase==ThamesCircuit96::EPhase::Run&&Ride96.bAssist&&!Brake&&
+       B.Speed>=Ride96.Cap-4.&&Ride96.Cap<2700.&&Ride96.Cap>125.)
+    {
+        In.trailingBrake107=Fast;In.pedal=In.sprint=false;B.bPedal=B.bBoost=false;
+    }
     B.Speed=100.*B.Drive.Advance(Old*.01,Dt,In);
+    if(Runout106){
+        B.Speed=FMath::Min(B.Speed,FMath::Max(0.,Old-B.RunoutBrake106*Dt));
+        if(B.Speed<3.){
+            if(B.RunoutBrake106>0.&&bBatch)
+                THAMES_EVENT96(Display,TEXT("R106 rested course=%d t=%.4f score=%d at=%s"),Ride96.Course+1,double(CueAge),int(Finish106),*Feet.ToString());
+            B.Speed=B.RunoutBrake106=0.;
+        }
+    }
     if(Ride96.InMotion()&&Ride96.Fx.Infinite99>0.){B.Drive.reserve=1.;B.Drive.spent=false;}
     B.bBoost=B.bBoost&&B.Drive.surge>.12;
     if(Ride96.InMotion()&&Ride96.Fx.Rebound99>0.&&!Brake){
@@ -405,17 +447,25 @@ void AThamesWalker::CycleMotion(float Dt)
         if(TravelDir99.IsNearlyZero())TravelDir99=B.Slip105;
         Speed=TravelDir99*B.Speed;
     }
-    const FVector Move=TravelDir99*(Total/N);
+    const FVector Travel106=Ride96.InMotion()?RailMove106(TravelDir99*Total,Dt):TravelDir99*Total;
+    const FVector Move=Travel106/double(N);
     double Fraction104=1.;
     FVector Outward105=FVector::ZeroVector;
-    const int32 Obstacle104=LaneContact104(Feet,Dir,TravelDir99*Total,B.Grade,false,Fraction104,&Outward105);
+    const int32 Obstacle104=LaneContact104(Feet,Dir,Travel106,B.Grade,false,Fraction104,&Outward105);
     double Done=0.;
     for(int I=0;I<N;++I)
     {
         FVector Next=Feet;double Slope=0.;++GroundChecks;
         bool Drop=false;
         const bool Contact104=Obstacle104&&I+1>Fraction104*N;
-        const bool Kit=!Contact104&&!Backward99&&B.Skid105<=0.&&Ride96.InMotion()&&Ramp98(Move,Next,Slope);
+        bool Kit=false;
+        if(!Contact104&&Ride96.InMotion()){
+            FVector On106=Feet+Move;
+            if(ContactDeck106(On106,On106.Z,&Slope)){
+                Kit=FMath::Abs(On106.Z-Feet.Z)<32.;
+                if(Kit)Next=On106;
+            }
+        }
         if(Kit&&bInAir){Done+=Total/N;break;}
         FTread100 Wheels;
         const int32 Stop101=Contact104?4+Obstacle104:Kit?0:!Step(Feet,Move,Next,&Drop)?1:
@@ -440,7 +490,7 @@ void AThamesWalker::CycleMotion(float Dt)
             B.Stuck100=.87;B.Skid105=B.YawKick105=B.Speed=B.Reverse99=0.;Speed=FVector::ZeroVector;break;
         }
         Tilt100(Wheels,Next,Slope,Dt/N,Backward99);
-        Feet=Next;Done+=Total/N;
+        Feet=Next;Done+=Move.Size2D();
     }
     B.Wheel=FMath::Fmod(B.Wheel+(Backward99?-Done:Done)/34.,1485.*2.*UE_DOUBLE_PI);
     // Chain freewheel. Coasting spins only the wheels.

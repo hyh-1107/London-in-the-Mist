@@ -22,8 +22,8 @@ bool FK(const FPoseContext& Source,FChain& Chain)
     }
     return true;
 }
-template<SIZE_T Count>
-double Contact(const FChain& C,int A,const double (&Pins)[Count][16]){
+template<SIZE_T Count,typename BonesT>
+double Contact(const BonesT& C,int A,const double (&Pins)[Count][16]){
     double Low=1.e6;
     double Coeff[16];
     for(int i=0;i<4;++i){

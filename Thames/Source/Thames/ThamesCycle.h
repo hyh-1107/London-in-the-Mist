@@ -28,6 +28,8 @@ struct FThamesCycle
     double Front100=0.,Rear100=0.;
     FVector Slip105=FVector::ZeroVector;
     double Skid105=0.,YawKick105=0.,Knock105=0.;
+    // Only armed by a completed race. A fresh street input takes the bike back.
+    double RunoutBrake106=0.;
     uint32 Impulse105=0;
     int TricksLanded102=0;
     bool Manual=false,Complete=false;

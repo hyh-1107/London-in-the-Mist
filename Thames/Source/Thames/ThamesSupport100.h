@@ -87,6 +87,9 @@ struct View
     const unsigned char* bytes=nullptr;
     const Header* head=nullptr;const Node* root=nullptr;
     const Model* models=nullptr;const Place* sites=nullptr;
+    const unsigned char* parking107=nullptr;
+    unsigned char race107=0;
+    bool Closed107(U i) const {return race107 && parking107 && (parking107[i]&race107);}
     U roof104=~U(0),flue104=~U(0),outlet104=~U(0);
     // Packed BVH order was matched to every TMS4 triangle. In the first
     // stream indices 300..326 are the retained low roof; other meshes unchanged.
@@ -131,6 +134,7 @@ struct View
             U n=outer.second&~End;
             if(L(outer.first)+n>head->ni)return;
             for(U i=outer.first;i<outer.first+n;++i){
+                if(Closed107(i))continue;
                 const Place& p=sites[i];
                 if(p.model>=head->nm)continue;
                 if((p.tier==0&&!(mask&Paving))||(p.tier!=0&&!(mask&Physical)))continue;

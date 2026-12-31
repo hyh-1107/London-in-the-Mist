@@ -23,6 +23,8 @@ struct FThamesRig
     uint8 PoseSelector102=0;
     float StudioSpeed=0.,LowPose=0.,Exertion=0.,BodyInertia=0.;
     bool bMeasureFeet=false;
+    float Sole107[2]={},StepPhase107=0.f;
+    uint8 SoleSource107=0;
     TWeakObjectPtr<class AThamesWalker> Supporter;
     float WalkKey=0.;
     uint32 LoggedKey=0;

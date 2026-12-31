@@ -157,7 +157,7 @@ void AThamesHUD::DrawSettings(AThamesWalker& P,FThamesInk& D)
     {
         struct FAct{const TCHAR* Key;const TCHAR* Description;};
         const FAct Act[]={
-            {TEXT("WASD"),TEXT("移动和转向")},{TEXT("Shift / Ctrl"),TEXT("奔跑或慢行")},{TEXT("空格"),TEXT("跳跃 · 导览中暂停")},
+            {TEXT("WASD"),TEXT("跟随镜头移动")},{TEXT("Shift / Ctrl"),TEXT("奔跑或慢行")},{TEXT("空格"),TEXT("跳跃 · 导览中暂停")},
             {TEXT("V"),TEXT("第一、第三人称")},{TEXT("E"),TEXT("进店、落座、乘降")},{TEXT("J / K"),TEXT("码头或伦敦眼")},
             {TEXT("F"),TEXT("自由飞行或落地")},{TEXT("Q / E"),TEXT("飞行下降或上升")},{TEXT("G"),TEXT("沿河导览")},
             {TEXT("R / [  ]"),TEXT("选择或切换导览")},{TEXT("C / PgUp"),TEXT("选择或切换机位")},{TEXT("滚轮"),TEXT("调整视角")},
@@ -174,6 +174,7 @@ void AThamesHUD::DrawSettings(AThamesWalker& P,FThamesInk& D)
             D.Print(Act[I].Description,L+105,Y,17.4f,Parchment,0,false,false,210);
         }
         Thread(D,X,G+893,W,Line);
+        D.Print(TEXT("第三人称步行时，按住左 Alt 可自由观察"),X+W*.5,G+936,15,Parchment,1);
         D.Print(TEXT("© OpenStreetMap contributors"),R,G+936,13,Cold,2);
         Foot(D,X,G+936,TEXT("Esc"),TEXT("返回"));
         return;
@@ -248,9 +249,10 @@ void AThamesHUD::DrawSettings(AThamesWalker& P,FThamesInk& D)
                 D.Box(L-17,Y-17,34,34,V.Row100==Code?Gold:Harbour);
                 D.Icon(I?9:10,L,Y,10,V.Row100==Code?Navy:Milk);D.Hit(Code,L-20,Y-19,40,38);}
         };
-        Adjust(G+597,TEXT("第一人称视野"),TEXT(",   ."),FString::Printf(TEXT("%.0f°"),Q.WalkFov),NarrowLens,WidenLens);
-        Adjust(G+648,TEXT("鼠标灵敏度"),TEXT("−  +"),FString::Printf(TEXT("%.0f%%"),Q.Sensitivity/.00107f),Slower,Faster);
-        Adjust(G+699,TEXT("骑行音量"),TEXT(""),FString::Printf(TEXT("%d%%"),Q.CycleVolume105),Quieter105,Louder105);
+        Adjust(G+580,TEXT("第一人称视野"),TEXT(",   ."),FString::Printf(TEXT("%.0f°"),Q.WalkFov),NarrowLens,WidenLens);
+        Adjust(G+624,TEXT("鼠标灵敏度"),TEXT("−  +"),FString::Printf(TEXT("%.0f%%"),Q.Sensitivity/.00107f),Slower,Faster);
+        Adjust(G+668,TEXT("骑行音量"),TEXT(""),FString::Printf(TEXT("%d%%"),Q.CycleVolume105),Quieter105,Louder105);
+        Adjust(G+712,TEXT("音乐音量"),TEXT("P   [   ]"),FString::Printf(TEXT("%d%%"),Q.RadioVolume107),DiscDown107,DiscUp107);
         D.Box(X,G+736,W,1,Line);
         const TCHAR* Names[]={TEXT("行人"),TEXT("车流"),TEXT("动物"),TEXT("河船")};
         for(int I=0;I<4;++I){

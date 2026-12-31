@@ -2,10 +2,11 @@
 #include "CoreMinimal.h"
 #include "ThamesCourier100.h"
 #include "ThamesPocketGames104.h"
+#include "ThamesRadio107.h"
 
 namespace ThamesPocket
 {
-enum class EApp:uint8 {Dial,Finder,Album,Train,Places,Story,Post,Full,Scan,Archive,Print,Pairs,Tiles};
+enum class EApp:uint8 {Dial,Finder,Album,Train,Places,Story,Post,Full,Scan,Archive,Print,Pairs,Tiles,Music};
 inline bool IsLens(EApp A){return A==EApp::Finder||A==EApp::Scan;}
 inline bool Game(EApp A){return A==EApp::Post||A==EApp::Pairs||A==EApp::Tiles;}
 // Keep the original shortcuts 1..6. Home selection travels in visual order.
@@ -38,7 +39,7 @@ struct FLocal104
 inline constexpr int Back=3100,Stow=3101,Select=3102,Next=3103,Prev=3104,Pin=3105,
     Map=3106,Go=3107,Reroll=3108,Hint=3109,Send=3110,Options=3111,Resume=3112,
     Shoot=3113,Gallery=3114,Branch=3115,Stand=3116,Home=3118,
-    Apps=3150,Rows=3200;
+    Music107=3120,Random107=3121,Record107=3130,Apps=3150,Rows=3200;
 struct FCard
 {
     FString ZH,EN,Story,Print;
@@ -50,6 +51,7 @@ struct FHandset
     bool Dirty=false,StarOnly=false,SeenArrival=false,Traveling=false,Help=false,Visible=false,Loaded=false,OnTrip=false,Deck=false,Suspend=false,Dragging=false,FromLens=false,
         Orbit=false,Decode=false,Listing=false,Rescan=false,Pending=false,Preview=false;
     EApp App=EApp::Dial;
+    ThamesRadio107::FPocket Music;
     int32 HomeAt=0,Place=0,Item=0,Site=0,To=0,RailGoal=-1,Gate=-1,PhotoStamp=-1;
     int32 Serial=0;
     FVector2D DragAt=FVector2D::ZeroVector;

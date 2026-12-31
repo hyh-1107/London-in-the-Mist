@@ -112,7 +112,7 @@ void AThamesWalker::BeginStay96(ThamesStay96::EPanel Page)
     if(Page==EPanel::Coats&&!Options.bClassic103){BeginFitting102(Cast<APlayerController>(Controller),false,true);return;}
     St.Before=Look;St.BeforeFov=Fov;St.Shift=LensShift;
     St.Time=St.Orbit=St.Pitch=0.f;
-    St.Choice=0;St.Panel=Page;St.Original=Options.Coat96;
+    St.Sheet106=St.Row106=0;St.Back106=false;St.Choice=0;St.Panel=Page;St.Original=Options.Coat96;
     if(St.Paper100()){UI.Begin();UI.Deferred=0;PointerMode(Cast<APlayerController>(Controller),true);}
     if(Page==EPanel::Coats)St.Choice=St.Original;
     else if(Page==EPanel::Clock)
@@ -128,7 +128,9 @@ void AThamesWalker::EndStay96(bool Save)
     using namespace ThamesStay96;
     auto& St=Stay96;
     if(!St.Open())return;
+    if(St.BikeSheet106())Garage102.Release();
     if(St.Panel==EPanel::Garage)LeaveGarage102(Save);
+    if(Loaded106!=INDEX_NONE){Chart106=nullptr;Loaded106=INDEX_NONE;}
     Look=St.Before;Fov=St.BeforeFov;LensShift=St.Shift;
     if(St.Mirror())
     {
@@ -173,17 +175,58 @@ void AThamesWalker::StayKeys96(APlayerController* PC,float Delta)
                     StopCircuit96(true);return;
                 }
             }else{
-                if(Code>=CourseAt&&Code<CourseAt+ThamesCircuit96::RaceCount98()){
+                if(!St.Sheet106&&Code>=CourseAt&&Code<CourseAt+ThamesCircuit96::RaceCount98()){
                     St.Choice=Code-CourseAt;
                     if(ThamesCircuit96::Tour98(St.Choice).Sprint&&Ride96.Format>1)Ride96.Format=1;
                     return;
                 }
-                if(Code>=GiftAt&&Code<GiftAt+ThamesCircuit96::LootCount99){Ride96.Opening=ThamesCircuit96::EGift98(Code-GiftAt+1);return;}
+                if(St.Sheet106==1&&Code>=LineAt&&Code<LineAt+3){
+                    const int Pick=Code-LineAt;
+                    if(Pick<2||!ThamesCircuit96::Tour98(St.Choice).Sprint)Ride96.Format=Pick;
+                    return;
+                }
+                if(St.Sheet106==2){
+                    if(Code>=GiftAt&&Code<GiftAt+ThamesCircuit96::LootCount99){
+                        if(!Ride96.Items107())return;
+                        St.Row106=4;
+                        Ride96.Opening=ThamesCircuit96::EGift98(Code-GiftAt+1);return;
+                    }
+                    if(Code==SwatchAt+12||Code==SwatchAt+13||Code==SwatchAt+15){
+                        St.Row106=3;
+                        Ride96.bKit107=Code==SwatchAt+15?!Ride96.bKit107:Code==SwatchAt+13;
+                        return;
+                    }
+                    if(Code>=SwatchAt&&Code<SwatchAt+12){
+                        const int Value=(Code-SwatchAt)%4;
+                        St.Row106=(Code-SwatchAt)/4;
+                        if(!St.Row106&&Value<=2&&int(Ride96.Style)!=Value){
+                            Ride96.Style=LondonRide::Mode(Value);Ride96.bAssist=Value!=int(LondonRide::Mode::Manual);
+                        }
+                        if(St.Row106==1)Ride96.bAssist=Value&&Ride96.Style!=LondonRide::Mode::Manual;
+                        if(St.Row106==2&&Value<=2)Ride96.Guide102=Value;
+                        return;
+                    }
+                }
+                if(St.BikeSheet106()){
+                    auto& G=Garage102;
+                    if(Code>=WorkshopAt&&Code<WorkshopAt+ThamesCycles102::Count){
+                        St.Bike106=Code-WorkshopAt;
+                        Ride96.Chassis99=St.Bike106;Ride96.Ratio102=G.Slots[St.Bike106].Ratio;
+                        Ride96.Refresh(Ephemeral96());return;
+                    }
+                    if(Code==Spin102&&UI.bCursor){G.Drag=UI.Pointer;G.bDrag=true;}
+                    if(!PC->IsInputKeyDown(EKeys::LeftMouseButton)||!UI.bCursor)G.bDrag=false;
+                    if(G.bDrag){
+                        const auto Diff=UI.Pointer-G.Drag;G.Drag=UI.Pointer;
+                        G.Aim-=Diff.X*.43;G.Tilt=FMath::Clamp(G.Tilt-Diff.Y*.12,-3.,24.);
+                    }
+                    G.Aim+=Delta*104.*(int(PC->IsInputKeyDown(EKeys::Period))-int(PC->IsInputKeyDown(EKeys::Comma)));
+                }
                 if(Code==SwitchStyle)Intent=EKeys::Z;
                 if(Code==SwitchAssist)Intent=EKeys::T;
                 if(Code==SwitchFormat)Intent=EKeys::G;
                 if(Code==RoadPaint102)Intent=EKeys::H;
-                if(Code==PageNext)Intent=EKeys::D;
+                if(Code==PageNext)Intent=St.Sheet106==2?EKeys::X:EKeys::D;
                 if(Code==PageLast)Intent=EKeys::A;
             }
             if(!Ride96.Active()&&PC->WasInputKeyJustPressed(EKeys::M)){EndStay96(false);ShowPlan(PC,true);return;}
@@ -194,7 +237,7 @@ void AThamesWalker::StayKeys96(APlayerController* PC,float Delta)
             if(Code==GuidePage)Intent=EKeys::E;
             if(Code==GoPage)Intent=EKeys::G;
             if(Code==EnlargePage)Intent=EKeys::R;
-            if(Code==PageNext)Intent=EKeys::D;
+            if(Code==PageNext)Intent=St.Sheet106==2?EKeys::X:EKeys::D;
             if(Code==PageLast)Intent=EKeys::A;
         }else if(Code>=DayAt&&Code<DayAt+6){St.Choice=Code-DayAt;return;}
     }
@@ -240,6 +283,13 @@ void AThamesWalker::StayView96(float Delta)
     switch(St.Panel)
     {
         case EPanel::Garage:ShowGarage102(Delta);break;
+        case EPanel::Ride:
+            if(St.BikeSheet106()){
+                auto& G=Garage102;
+                if(!UI.bReduced100&&!G.bDrag)G.Aim+=Delta*5.8;
+                ShowGarage102(Delta);
+            }
+            break;
         case EPanel::Coats:
         {
             CameraPosition=Room(-.869,3.391,1.189);

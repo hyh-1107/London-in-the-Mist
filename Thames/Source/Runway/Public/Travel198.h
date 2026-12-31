@@ -74,6 +74,8 @@ public:
     UFUNCTION(BlueprintPure,Category="Transit") float Load()const{return Stood;}
     UFUNCTION(BlueprintPure,Category="Transit") float WalkingPhase()const{return Phase;}
     UFUNCTION(BlueprintPure,Category="Transit") float FootDown()const{return Stop;}
+    // Final skinned shoe envelope relative to each animated support, in cm.
+    bool ShoePair107(TArrayView<const FTransform> Pose,bool Female,float* Out)const;
     bool Live()const{return bValid;}
     const FTransform& VehicleLocal()const{return Vehicle;}
     float ForkDegrees()const{return Steer;}

@@ -142,7 +142,10 @@ void AThamesWalker::RoadGuide102(double Dt)
         if(!K.Gap){
             FHitResult Ground;
             const auto Reach=FVector(0.,0.,122.);
-            if(Ray(K.Point+Reach,K.Point-Reach,Ground)&&FMath::Abs(Ground.ImpactNormal.Z)>.69){
+            if(const auto* Flyover106=Deck106(C.Course,Local,Kit.Ways)){
+                K.Point.Z=P.Z;
+                K.Across.Z=Flyover106->Cross(Local);
+            }else if(Ray(K.Point+Reach,K.Point-Reach,Ground)&&FMath::Abs(Ground.ImpactNormal.Z)>.69){
                 K.Point.Z=Ground.ImpactPoint.Z;
                 K.Across.Z=-((K.Across.X*Ground.ImpactNormal.X+K.Across.Y*Ground.ImpactNormal.Y)/Ground.ImpactNormal.Z);
             }

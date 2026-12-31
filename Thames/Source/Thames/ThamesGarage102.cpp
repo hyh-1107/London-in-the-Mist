@@ -110,7 +110,7 @@ void AThamesWalker::ShowGarage102(float Delta){
     const auto A=UI.bReduced100?1.:1.-FMath::Exp(-20.*Delta);
     G.Angle+=(G.Aim-G.Angle)*A;
     G.Pitch+=(G.Tilt-G.Pitch)*A;G.Zoom+=(G.Focal-G.Zoom)*A;
-    const int I=Stay96.Choice;
+    const int I=Stay96.BikeSheet106()?Stay96.Bike106:Stay96.Choice;
     const auto& Fit=G.Slots[I];
     const bool ReSeat=G.Exhibit.Drive.model99!=I;
     G.Exhibit.Drive.model99=I;Fit.Apply(G.Exhibit);if(ReSeat)G.Stage(this);
@@ -126,8 +126,8 @@ void AThamesWalker::ShowGarage102(float Delta){
 void AThamesWalker::GarageEye102(FMinimalViewInfo& Out)const{
     const auto& G=Garage102;
     const double Pitch=FMath::DegreesToRadians(G.Pitch),Len=355.;
-    const double Focus=G.bClean?0.:.291;
-    const double Gate=G.bClean?153.:178.;
+    const double Focus=G.bClean?0.:Stay96.BikeSheet106()?.322:.291;
+    const double Gate=G.bClean?153.:Stay96.BikeSheet106()?184.:178.;
     const double Tall=FMath::Max(1.,double(Out.AspectRatio)/1.84);
     const double F=2.*FMath::RadiansToDegrees(FMath::Atan(Gate*Tall/(Len*(1.+G.Zoom))));
     Out.Location=G.Base+FVector(-Len*FMath::Cos(Pitch),6.,50.+Len*FMath::Sin(Pitch));

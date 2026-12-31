@@ -135,6 +135,7 @@ void AThamesWalker::Initialise(APlayerController* PC)
 }
 void AThamesWalker::EndPlay(const EEndPlayReason::Type Reason)
 {
+    Ride96.FinishTrail106(true);
     Transit198Release();
     Folio102.Close();
     if(Pocket100.Dirty)PocketSave100();
@@ -183,8 +184,9 @@ void AThamesWalker::CalcCamera(float Delta,FMinimalViewInfo& Out)
     }
     Out.PostProcessBlendWeight=0;
     if(Metro&&Metro->Active())Metro->View(Out);
-    if(Stay96.Panel==ThamesStay96::EPanel::Garage)GarageEye102(Out);
+    if(Stay96.Panel==ThamesStay96::EPanel::Garage||(Stay96.BikeSheet106()&&Garage102.Plinth.IsValid()))GarageEye102(Out);
     if(Folio102.Open&&Folio102.bPrepared)ViewFolio102(Out);
+    if(Ride96.Touring106())StageCamera106(Out);
 }
 bool AThamesWalker::CheckStreaming()
 {
@@ -200,6 +202,7 @@ double AThamesWalker::MapHeading() const
 void AThamesWalker::Preload(const FVector& RequestedPlace,bool bRequireGround)
 {
     if(Stay96.Open())EndStay96(false);
+    Ride96.ReturnBike106=false;
     Stay96.bTransfer=false;
     if(Ride96.Active())StopCircuit96(false);
     FVector P=RequestedPlace;
@@ -230,7 +233,7 @@ void AThamesWalker::Preload(const FVector& RequestedPlace,bool bRequireGround)
     Lead=Trail=CameraPosition;
     StreamCourse=FVector::ZeroVector;StreamOrigin=CameraPosition;
     SetActorLocation(Feet,false,nullptr,ETeleportType::TeleportPhysics);
-    bFirst=true;AvatarYaw=Look.Yaw;StrideKeys105=0;FollowArm=325;
+    bFirst=true;AvatarYaw=Look.Yaw;Gait105={};FollowArm=325;
     if(auto* PC=Cast<APlayerController>(Controller))if(PC->PlayerCameraManager)PC->PlayerCameraManager->SetGameCameraCutThisFrame();
 }
 void AThamesWalker::IsReady(float Delta)
@@ -322,6 +325,7 @@ void AThamesWalker::IsReady(float Delta)
         Stay96.bTransfer=false;
     }
     bWaiting=false;FadeTime=bBatch?0:.43f;
+    if(Ride96.ReturnBike106){Ride96.ReturnBike106=false;if(!Cycling()&&!Ride96.Active())ToggleCycle();}
     if(StreamPilot)StreamPilot->Ready(Feet,bStreaming||!Life.Ready());
     SetRouteStatus(TEXT("READY"));
 }
@@ -604,6 +608,9 @@ void AThamesWalker::TakePhoto96()
 }
 void AThamesWalker::UpdateInput(APlayerController* PC,float Delta)
 {
+    // Early exits (menu, travel, riding) cannot leave a held look behind.
+    const auto LastGait105=Gait105;
+    Gait105={};
     if((bNoHud||bBatch)&&!bKeyTest&&!bPanelTest&&!bRehearsal)return;
     auto Down=[PC](FKey K){return PC->IsInputKeyDown(K);};
     // An active race owns the keyboard. Keep world travel, atlas, vehicles and
@@ -621,6 +628,19 @@ void AThamesWalker::UpdateInput(APlayerController* PC,float Delta)
     }
     if(Locked99&&!Stay96.Open()){
         if(bWaiting||Ride96.Phase==ThamesCircuit96::EPhase::Arrive)return;
+        if(Ride96.InMotion()){
+            const int32 Next107=int32(PC->WasInputKeyJustPressed(EKeys::RightBracket))-int32(PC->WasInputKeyJustPressed(EKeys::LeftBracket));
+            const bool Toggle107=PC->WasInputKeyJustPressed(EKeys::P);
+            if(Next107||Toggle107){
+                if(Next107){
+                    Ride96.Track107=Ride96.Order107.Step(Ride96.Track107,Next107);
+                    ++Ride96.RadioRev107;Ride96.Heard107=-1;
+                    Ride96.bMusic107=true;
+                }else Ride96.bMusic107=!Ride96.bMusic107;
+                Ride96.Caption107=3.65;
+                THAMES_EVENT96(Display,TEXT("R107 controls track=%d playing=%d"),Ride96.Track107+1,int(Ride96.bMusic107));
+            }
+        }
         if(PC->WasInputKeyJustPressed(EKeys::N)){
             if(Ride96.Phase==ThamesCircuit96::EPhase::Finish){StopCircuit96(false);OpenCircuit96();return;}
             Ride96.PauseSpeed99=Speed;Ride96.PauseAction99=0;
@@ -634,10 +654,31 @@ void AThamesWalker::UpdateInput(APlayerController* PC,float Delta)
             THAMES_EVENT96(Display,TEXT("R99 guard course=%d fly=%d mounted=%d"),Ride96.Course+1,int(bFlying),int(Cycling()));
         }
     }
-    if(Pocket100.Visible){PocketInput100(PC);return;}
+    if(Pocket100.Visible){
+        PocketInput100(PC);
+        if(Cycling()&&!Locked99){
+            // Leave the steering controls live. The handset owns the pointer,
+            // digit row and arrows, never WASD or a brake on a moving bike.
+            auto& B107=Life.Rig.Bike;
+            bPrecision=Down(EKeys::LeftControl)||Down(EKeys::RightControl);
+            if(!bInAir){
+                const int Manual=int(PC->WasInputKeyJustPressed(EKeys::E))-int(PC->WasInputKeyJustPressed(EKeys::Q));
+                if(Manual)B107.Drive.PlayerShift(Manual);
+            }
+            B107.Manual=false;
+            const double Key107=int(Down(EKeys::D))-int(Down(EKeys::A));
+            const double Side107=B107.Handling.Key(Key107,Delta,B107.Speed-B107.Reverse99,B107.Drive.Corner99(),B107.Response102);
+            const double Before107=B107.Heading;
+            Look.Yaw=FRotator::NormalizeAxis(Look.Yaw-B107.Handling.lag);
+            PedalInput(Delta,Down(EKeys::W),Down(EKeys::S),Side107,Down(EKeys::LeftShift)||Down(EKeys::RightShift),bPrecision,false);
+            const double Change107=FMath::FindDeltaAngleDegrees(Before107,B107.Heading);
+            Look.Yaw=FRotator::NormalizeAxis(Look.Yaw+B107.Handling.Follow(Change107,Delta,B107.Damping102,!Follow96()));
+        }
+        return;
+    }
     if(!Locked99&&!bWaiting&&!Stay96.Open()&&!bHelp&&!bAtlas&&!UI.bTitle&&!UI.bConfirm&&
         LensDial<0&&PC->WasInputKeyJustPressed(EKeys::O)){
-        if(bCamera||bFlying||bInAir||Cycling()||Riding()||bTour){Notify(TEXT("回到步行状态后可拿出手机"),1.65);return;}
+        if(bCamera||bFlying||bInAir||Riding()||bTour){Notify(TEXT("回到街道后可拿出手机"),1.65);return;}
         if(WalkFocus98!=INDEX_NONE)WalkFocus98=INDEX_NONE;
         PhoneOpen100(PC,true);return;
     }
@@ -865,7 +906,9 @@ void AThamesWalker::UpdateInput(APlayerController* PC,float Delta)
     if(!bFlying&&!bTour&&!bWaiting&&!Cycling()&&Press(EKeys::E)&&Use(Down(EKeys::LeftShift)||Down(EKeys::RightShift)))return;
     if(Riding()&&Press(EKeys::B)){Leave(true);return;}
     if(Riding()&&Press(EKeys::SpaceBar))RideSpeed();
-    if(!Riding()&&!bTour&&Press(EKeys::SpaceBar))RequestHop();
+    if(Ride96.Touring106()&&(Press(EKeys::SpaceBar)||Press(EKeys::Enter))){
+        Ride96.Presentation106=ThamesCircuit96::FCircuit::OrbitSeconds106;
+    }else if(!Riding()&&!bTour&&Press(EKeys::SpaceBar))RequestHop();
     if(bTour&&Press(EKeys::SpaceBar)){bStop=!bStop;Notify(bStop?TEXT("导览已暂停"):TEXT("继续导览"));}
     if(bTour&&Press(EKeys::B)){RouteSign=-RouteSign;Notify(TEXT("沿原路返回"));}
     if(Press(EKeys::MouseScrollUp))GoalFov=FMath::Max(17.f,GoalFov-4.f);
@@ -873,6 +916,7 @@ void AThamesWalker::UpdateInput(APlayerController* PC,float Delta)
     const bool bManualLens=!bFlying&&!bTour&&!bCamera&&!Riding();
     if(Press(EKeys::MiddleMouseButton))GoalFov=bManualLens?WalkLens():76.f;
     if(bWaiting)return;
+    const FRotator LookStart105=Look;
     // GetInputMouseDelta includes BaseInput's 0.07 scale. Our sensitivity is degrees per count.
     float X=0,Y=0;
     if(PC->PlayerInput)
@@ -895,15 +939,17 @@ void AThamesWalker::UpdateInput(APlayerController* PC,float Delta)
     bPrecision=Down(EKeys::LeftControl)||Down(EKeys::RightControl);
     const double Forward=int(Down(EKeys::W))-int(Down(EKeys::S));
     const double Right=int(Down(EKeys::D))-int(Down(EKeys::A));
-    // A held walking input carries its own heading, so a glance across the
-    // river cannot steer the feet. A new direction (or aiming) picks it up.
-    // Keep flight controls, vehicles and the authored tours camera-relative.
-    const bool Stride105=!Cycling()&&!bInAir&&!bFlying&&!bCamera&&!bTour&&!Riding()&&!Resting()&&
-        !RidingMetro()&&(Forward!=0.||Right!=0.);
-    const int32 Keys105=Stride105?5+int32(Forward)*3+int32(Right):0;
-    if(Keys105!=StrideKeys105||!Stride105||Down(EKeys::RightMouseButton))
-        StrideYaw105=Look.Yaw;
-    StrideKeys105=Keys105;
+    if(!Cycling()&&!bInAir&&!bFlying&&!bCamera&&!bTour&&!Riding()&&!Resting()&&!RidingMetro())
+    {
+        Gait105=LastGait105;
+        const int32 Keys105=(Forward!=0.||Right!=0.)?5+int32(Forward)*3+int32(Right):0;
+        const double Steer105=Gait105.Update(Delta,Follow96(),Down(EKeys::LeftAlt),
+            FMath::Abs(X)+FMath::Abs(Y)>.0001f,Keys105,LookStart105.Yaw,LookStart105.Pitch,Look.Yaw,Look.Pitch);
+        // Turn existing momentum with a held input. Retain ordinary acceleration
+        // for key changes and braking, and leave all airborne physics untouched.
+        if(FMath::Abs(Steer105)>.00001)
+            Speed=Speed.RotateAngleAxis(Steer105,FVector::UpVector);
+    }
     if(Cycling())
     {
         auto& Bike=Life.Rig.Bike;
@@ -951,7 +997,7 @@ void AThamesWalker::UpdateInput(APlayerController* PC,float Delta)
         if(!bFlying&&!Riding()&&(bCamera||bTour))GoalFov=WalkLens();
         bTour=false;bStop=false;bCamera=false;LensShift=FVector2D::ZeroVector;
     }
-    const FRotator Flat(0,StrideKeys105?StrideYaw105:Look.Yaw,0);
+    const FRotator Flat(0,Gait105.Keys?Gait105.Bearing:Look.Yaw,0);
     const FVector Direction=((bFlying?Look:Flat).Vector()*Forward+FRotationMatrix(Flat).GetUnitAxis(EAxis::Y)*Right+FVector::UpVector*Up).GetSafeNormal();
     const double FootPace=Fast?530.:bPrecision?90.:225.;
     const auto& Flight102=ThamesViews102::Pace[Options.AirGear102];
@@ -974,6 +1020,7 @@ void AThamesWalker::UpdateInput(APlayerController* PC,float Delta)
 }
 void AThamesWalker::Advance(float Delta)
 {
+    if(Unpark107>=0.f&&(Unpark107-=Delta)<=0.f)RaceContacts107(0);
     if(Metro&&Metro->Active()){Metro->Sim(Delta);return;}
     if(Riding()){RideStep(Delta);return;}
     if(Stay96.Open()||bAtlas||bHelp||UI.bTitle||LensDial>=0||bWaiting||Resting())return;
@@ -1007,7 +1054,7 @@ void AThamesWalker::Advance(float Delta)
         TravelDirection=(Feet-Before).GetSafeNormal2D();
         if(!Cycling()){
             const double Aim=TravelDirection.Rotation().Yaw;
-            const double Facing105=StrideKeys105?StrideYaw105:double(AvatarYaw);
+            const double Facing105=Gait105.Keys?Gait105.Bearing:double(AvatarYaw);
             const double Separation=FMath::Abs(FMath::FindDeltaAngleDegrees(Facing105,Aim));
             const bool SideOrBack=!bTour&&!bCamera&&!bFlying&&!bInAir&&Separation>57.;
             AvatarYaw=FMath::FixedTurn(AvatarYaw,float(SideOrBack?Facing105:Aim),Delta*(Separation>131.?339.f:412.f));
@@ -1103,8 +1150,11 @@ void AThamesWalker::PrepareView(float Delta)
                 double(CueAge),double(Delta),int(Cycling()),int(bThird),B102.Drive.model99,Feet.X,Feet.Y,Feet.Z,int(bInAir),Speed.Size(),B102.Heading,Look.Yaw,B102.Steer,double(Show),B102.Handling.age,B102.Grade);
         }
     }
-    Life.Rig.Phone100=float(Pocket100.Motion);
-    Life.Rig.Tap100=float(Pocket100.Finger);
+    Life.Rig.Phone100=Cycling()?0.f:float(Pocket100.Motion);
+    Life.Rig.Tap100=Cycling()?0.f:float(Pocket100.Finger);
+    // The start cameras are external even when the player saved a handlebar view.
+    // Keep the selected lens intact so the cut back occurs before the first lamp.
+    if(Ride96.Touring106()&&!Stay96.Open()){bThird=true;Show=355.f;}
     TravellerView(Delta,bThird,Show);
     float Range=Life.Host.IsValid()?Life.Host->PrefetchMetres:44.f;
     float Keep=Life.Host.IsValid()?Life.Host->RetentionMetres:24.f;
@@ -1178,7 +1228,7 @@ void AThamesWalker::Tick(float Delta)
     if(!Options.bClassic103&&!bFittingTest102&&!bWaiting&&bRehearsal&&FParse::Param(FCommandLine::Get(),TEXT("THFitting102"))){
         bFittingTest102=true;BeginFitting102(PC,false);
     }
-    if(Folio102.Open)FolioKeys102(PC,Safe);
+    if(Folio102.Open){Gait105={};FolioKeys102(PC,Safe);}
     else if(!bBatch||bKeyTest||bPanelTest||bRehearsal)UpdateInput(PC,Safe);
     if(bLandWhenReady&&bFlying&&!bWaiting&&!bHelp&&!bAtlas)ReturnOnFoot();
     IsReady(Safe);
@@ -1189,6 +1239,7 @@ void AThamesWalker::Tick(float Delta)
         if(!Folio102.Open&&(!bTourTest||TestStart>0))Advance(bMovie?float(1./MovieFps):Safe);
     }
     // Rendered evidence uses the same film clock for physics and timing. The live race still uses the real frame interval.
+    if(Ride96.PendingTrail106.IsValid())Ride96.FinishTrail106(false);
     if(Ride96.Active()&&!bWaiting)StepCircuit96(double(bMovie&&bRehearsal?Safe:Delta));
     PocketTick100(PC,Safe);
     PrepareView(Safe);
@@ -1199,7 +1250,7 @@ void AThamesWalker::Tick(float Delta)
     if(StreamPilot)
     {
         const int32 Mode=bWaiting?1:(Riding()||(Metro&&Metro->Active()))?2:bCamera?3:bFlying?4:bTour?5:(Cycling()&&bSteadyStream)?6:0;
-        const bool Paused=Folio102.Open||UI.bTitle||bHelp||bAtlas||bStop||LensDial>=0||Stay96.Panel==ThamesStay96::EPanel::Garage;
+        const bool Paused=Folio102.Open||UI.bTitle||bHelp||bAtlas||bStop||LensDial>=0||Stay96.Panel==ThamesStay96::EPanel::Garage||Stay96.BikeSheet106();
         FVector Bend=FVector::ZeroVector;
         if(Mode==5&&LatchedSpeed>40.)
         {

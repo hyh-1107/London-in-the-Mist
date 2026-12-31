@@ -5,7 +5,25 @@
 #include "ThamesWake102.inl"
     const double ToGo=FMath::Max(0.,C.Miles98(C.Length,Kit.WantCut,Kit.Ways)-C.Miles98(C.Arc,Kit.WantCut,Kit.Ways))*.01;
     const double Gate=C.Gate(C.Passed+1);
-    const bool Off=C.Error>615.||C.Arc>Gate+198.;
+    const bool Off=C.Error>(Deck106(C.Course,C.Arc,Kit.Ways)?570.:1200.)||C.Arc>Gate+198.;
+    // Contact is felt at the outside edge only. Nothing blocks the line of sight.
+    if(C.WallCooldown106>0.&&C.Edge106!=0.)
+    {
+        const float K=float(FMath::SmoothStep(0.,.29,C.WallCooldown106));
+        if(FMath::Abs(C.Edge106)<1.5)
+        {
+            const double Edge=C.Edge106>0.?D.X:0.;
+            Shade(D,Edge,Y,185.,D.Y*.8,.44f*K,Sun);
+            for(int J=-1;J<=1;++J)
+            {
+                const double Centre=Y+J*43.;
+                const double Inner=Edge-C.Edge106*25.;
+                for(int Side:{-1,1})
+                    D.Line(Inner,Centre,Edge-C.Edge106*12.,Centre+Side*13.,Sun,3.f,K);
+            }
+        }
+        else Cap(D,TEXT("请沿赛道前进"),X,D.Y-160.,18.,Sun,1,true,300.,K);
+    }
     const double L=54.,T=64.;
     Shade(D,106,49,756,366,.72f);
     if(C.Format){
@@ -30,7 +48,20 @@
         Cap(D,FString::Printf(TEXT("个人纪录    %+.2f s"),C.DeltaPB),L,T+117.,17.,C.DeltaPB>0.?Sun:Acid,0,true,210.,A);
     }
 
-    // One lead arrow, never a floating sign or a second copy of the route.
+    // Short radio ident next to timing. Never obscure a turn or the vanishing point.
+        if(!Ready&&C.Caption107>0.){
+            const float Visible107=float(FMath::SmoothStep(0.,.63,C.Caption107));
+            const double YSong=T+((!C.Format&&C.GateTimer>0.&&C.Passed>0&&C.Best[C.Course]>0.)?164.:133.);
+            Shade(D,L+84.,YSong,473.,124.,.62f*Visible107);
+            const bool SoundOn107=C.bMusic107&&C.Heard107>=0;
+            for(int J=0;J<5;++J){
+                const double Wav=SoundOn107?3.5+8.*FMath::Square(FMath::Sin(6.3*C.Time+J*1.21)):(J==1||J==3?8.:0.);
+                if(Wav>0.)D.Box(L+5.*J,YSong-Wav,2.55,2.*Wav,Sun,Visible107);
+            }
+            Cap(D,ThamesRadio107::Title(C.Track107),L+33.,YSong,17.,Porcelain,0,true,204.,Visible107);
+            Cap(D,C.bMusic107?TEXT("[  ]  切歌     P  暂停音乐"):TEXT("[  ]  切歌     P  继续播放"),L,YSong+26.,14.,Smoke,0,true,250.,Visible107);
+        }
+        // One lead arrow, never a floating sign or a second copy of the route.
     // A chicane gets a small, optically subordinate exit glyph.
     const auto& Info=C.Cue102;
     const bool Finish=C.Lap+1==C.Laps&&ToGo<90.&&ToGo*100.<Info.Turn;
@@ -89,9 +120,10 @@
         FString Tip;
         if(P.HintTime>0.&&!P.Hint.IsEmpty()&&(!P.bInAir||Kit.Soaring))Tip=P.Hint;
         else if(P.bInAir&&!Kit.Soaring)Tip=TEXT("A / D   调整落点        Z   侧摆        Ctrl   展翼");
-        else if(Kit.ReleaseTime>0.)Tip=TEXT("尾流就绪    变线冲刺");
+        else if(C.Kick107>0.)Tip=TEXT("借势超车");
+        else if(Kit.ReleaseTime>0.)Tip=TEXT("尾流就绪    变线后按 Shift 冲刺");
         else if(Kit.ExitTime>0.)Tip=TEXT("松开刹车    Shift  出弯");
-        else if(C.Shelter>.13)Tip=TEXT("跟车省力    Shift  超车");
+        else if(C.Shelter>.13&&Kit.ExitWait<=0.)Tip=TEXT("保持跟车    节省体力");
         if(!Tip.IsEmpty()){
             Shade(D,X,D.Y-57.,722.,101.,.64f);
             Cap(D,Tip,X,D.Y-57.,17.,Porcelain,1,true,587.);

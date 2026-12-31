@@ -29,6 +29,10 @@ struct RUNWAY_API FOpticInput198
     // When supplied, the caller has already smoothed world movement/steps.
     UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="View") bool bCustomBase=false;
     UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="View") FVector ViewBase=FVector::ZeroVector;
+    // In rider-local centimetres, the centre of the two contact patches at rest.
+    bool bCockpit107=false;
+    bool bCompact107=false;
+    FVector Grips107=FVector(0.,35.,105.);
 };
 USTRUCT(BlueprintType)
 struct RUNWAY_API FOpticView198

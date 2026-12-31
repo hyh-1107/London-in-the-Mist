@@ -32,6 +32,8 @@ class THAMES_API UThamesMeadow final : public UWorldSubsystem
 public:
     void Select(bool bPhotography,bool bTrial,int32 Lighting,bool bGarden,const FThamesVisual105::View& Fine);
     void Configure(AThamesDistrict& District) const;
+    void SetRaceStreets107(uint8 Active);
+    uint8 RaceMask107()const{return RaceStreets107;}
     void Current105(int32& Tree,int32& End,int32& Cast)const{Tree=TreeWind;End=Reach;Cast=int32(bShade);}
     static void RecordGraphics(UWorld* World,const FString& Folder);
 private:
@@ -48,4 +50,5 @@ private:
     int32 TreeWind=10700;
     int32 RangeMode=3;
     int32 Turf105=3;
+    uint8 RaceStreets107=0;
 };

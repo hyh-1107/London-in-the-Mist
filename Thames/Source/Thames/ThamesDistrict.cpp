@@ -15,6 +15,7 @@ namespace ThamesReview { void Mask(AThamesDistrict*); }
 #include "ThamesEvents96.h"
 #include "ProceduralMeshComponent.h"
 #include "ThamesWaterloo104.inl"
+#include "ThamesClosure107.inl"
 AThamesDistrict::AThamesDistrict()
 {
     PrimaryActorTick.bCanEverTick=false;
@@ -30,7 +31,10 @@ void AThamesDistrict::BeginPlay()
     ThamesReview::Mask(this);
 #endif
     if(Layer==TEXT("Detail")||Layer==TEXT("Foliage")||Layer==TEXT("Street"))
-        if(auto* Meadow=GetWorld()->GetSubsystem<UThamesMeadow>())Meadow->Configure(*this);
+        if(auto* Meadow=GetWorld()->GetSubsystem<UThamesMeadow>()){
+            Meadow->Configure(*this);
+            if(Layer==TEXT("Street")&&Meadow->RaceMask107())CourseClear107(Meadow->RaceMask107());
+        }
     if(Layer==TEXT("Drops") || ThamesProbes::Hide(Layer,SurveyId))SetActorHiddenInGame(true);
     if(!ThamesProbes::Name().IsEmpty())
     {

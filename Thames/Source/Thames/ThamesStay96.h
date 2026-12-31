@@ -12,6 +12,10 @@ namespace ThamesStay96
     {
         EPanel Panel=EPanel::None;
         int32 Choice=0,Original=0;
+        // Independent from Choice, which remains the selected course on all four pages.
+        int32 Sheet106=0,Bike106=0,Row106=0;
+        bool Back106=false;
+        bool BikeSheet106() const {return Panel==EPanel::Ride&&Sheet106==3;}
         float Time=0,Orbit=0,Pitch=0;
         bool bThird=false,bTransfer=false;
         FRotator Before=FRotator::ZeroRotator;

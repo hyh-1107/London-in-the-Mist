@@ -11,7 +11,7 @@ namespace ThamesUI
         WeatherTab100=13,GraphicsTab100,StreetTab100,Motion100,MenuBack100,View100,Skip100,PauseEnv100,DetailTab105,MapExit=24,Find,Clear,ZoomIn,ZoomOut,Locate,All,Go,OpenWeb,OpenMap,Return,Collapse,Expand,
         Saved,Save,Recent,PrevList,NextList,BaseMap,ResetMap,
         Setup=60,Music=72,Slower,Faster,Camera,Stop,Legends,Stats,Vista,
-        MenuSky=80,NarrowLens=91,WidenLens,Street95=93,Quieter105=97,Louder105,Category=100,List=200,Pin=800,Select=1400
+        MenuSky=80,DiscDown107=88,DiscUp107=89,NarrowLens=91,WidenLens,Street95=93,Quieter105=97,Louder105,Category=100,List=200,Pin=800,Select=1400
     };
     static_assert(Pin-List>=512 && Select-Pin>=512, "Atlas hits require separate list and pin ranges");
     enum PaperAction100 : int32 {

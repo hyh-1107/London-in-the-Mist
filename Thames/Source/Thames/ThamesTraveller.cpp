@@ -210,6 +210,7 @@ void AThamesWalker::TravellerView(float Delta,bool bThird,float Arm)
     Life.bHands102=!bThird;
     Life.Rain102=bUmbrellaOpen;
     Life.Rig.Supporter=this;
+    Life.Rig.SoleSource107=0;
     Life.Rig.bMeasureFeet=!bInAir&&!bFlying&&!Riding()&&!RidingMetro()&&!bTour&&!bCamera&&!bWaiting&&!Resting()&&!UI.bTitle;
     Life.Rig.LookAngle=FMath::FindDeltaAngleDegrees(Facing,float(Look.Yaw));
     Life.Rig.TiltHead=FMath::Clamp(float(Look.Pitch)*.39f,-18.f,21.f);

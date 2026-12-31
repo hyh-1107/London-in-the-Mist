@@ -200,6 +200,10 @@ FKey AThamesWalker::MenuInput(APlayerController* PC)
             Options.Write();
             return FKey();
         }
+        if(Code==DiscDown107||Code==DiscUp107){
+            Options.RadioVolume107=FMath::Clamp(Options.RadioVolume107+(Code==DiscUp107?10:-10),0,100);
+            Options.Write();return FKey();
+        }
         if(Code==Quieter105||Code==Louder105){
             Options.CycleVolume105=FMath::Clamp(Options.CycleVolume105+(Code==Louder105?10:-10),0,100);
             Options.Write();return FKey();

@@ -1,8 +1,11 @@
 #pragma once
 #include "ThamesCycles102.h"
+#include "ThamesRails107.h"
+#include "ThamesRadio107.h"
 #include "CoreMinimal.h"
 #include "ThamesRig.h"
 #include "ThamesRibbon98.h"
+#include "Async/Future.h"
 
 struct FThamesLife;
 
@@ -24,7 +27,7 @@ namespace ThamesCircuit96
         EPhase Phase=EPhase::Free;
         LondonRide::Mode Style=LondonRide::Mode::Sport;
         const TCHAR* StyleLabel()const{return Style==LondonRide::Mode::Leisure?TEXT("休闲"):Style==LondonRide::Mode::Sport?TEXT("运动"):TEXT("专业");}
-        int Format=0,Laps=1,Lap=0,Place=1;
+        int Format=1,Laps=1,Lap=0,Place=1;
     int PauseAction99=0,Chassis99=0,Ratio102=1;
     // Independent of steering assistance. O = no paint, 1 = turns, 2 = full course.
     int Guide102=2;
@@ -43,11 +46,18 @@ namespace ThamesCircuit96
         int Cursor=0;
         int Rounds(int Track)const{
             if(!Format||Tour98(Track).Sprint)return 1;
-            if(Track==1||(Track>=3&&Tour98(Track).Road.Length<70000.))return Format==1?3:5;
             return Format==1?1:2;
         }
         FExtras98 Fx;
         EGift98 Opening=EGift98::Gust;
+        FRails107 Rails107;
+        bool bMusic107=true;
+        int32 Track107=0,Heard107=-1,RadioRev107=0;
+        ThamesRadio107::FOrder Order107;
+        double Caption107=0.;
+        bool bKit107=false;
+        double Kick107=0.;
+        bool Items107() const {return bKit107;}
         const FRoute98& Meta()const{return Tour98(Course);}
         FVector Lane98(const FThamesLife& Life,double Position,bool Shortcut,uint32 Paths=0)const;
         double Ahead98(double D,double Travel,bool Shortcut,uint32 Paths=0)const;
@@ -61,7 +71,18 @@ namespace ThamesCircuit96
         void ClearPack();
         void LoadTape(bool Test);
         void SaveTape(bool Test);
+        // Only the game thread touches this handle. A worker owns the immutable replay.
+        struct FTrailResult106 { double TextMs=0.,FileMs=0.;int32 Points=0;bool bSaved=false; };
+        TFuture<FTrailResult106> PendingTrail106;
+        void FinishTrail106(bool Wait);
         bool bAssist=true,bNewBest=false,bRead=false;
+        static constexpr double OrbitSeconds106=5.25,Countdown106=3.32,Go106=OrbitSeconds106+Countdown106;
+        double Presentation106=0.,Wait106=0.,Pulse106=0.,Edge106=0.,WallCooldown106=0.;
+        int Cue106=-1,EdgeHits106=0,LastSpan106=-1;
+        bool ReturnBike106=false;
+        bool Holding106()const{return Phase==EPhase::Line&&Presentation106<Go106;}
+        bool Touring106()const{return Holding106()&&Presentation106<OrbitSeconds106;}
+        FContact106 Contact106(const FThamesLife& Life,const FVector& P,double Hint,uint32 Ways)const;
         int32 Selected=0,Course=0,Passed=0,Count=0,Run=INDEX_NONE;
         double Start=0.,Length=0.,Arc=0.,High=0.,Pitch=1.,Error=0.;
         double Time=0.,GateTimer=0.,Feedback=0.,ReadyFor=0.,Cap=2850.,DeltaPB=0.;

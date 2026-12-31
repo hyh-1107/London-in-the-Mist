@@ -39,10 +39,10 @@ void AThamesWalker::PhoneOpen100(APlayerController* PC,bool Show)
         B.SeenArrival=ThamesPocket::InRange(Metro.Get());
         B.Traveling=RidingMetro()&&Metro->Run==FThamesMetro::ERun::Road;
         B.OnTrip=RidingMetro();
-        Speed=TravelDirection=FVector::ZeroVector;LatchedSpeed=0;
+        if(!Cycling()){Speed=TravelDirection=FVector::ZeroVector;LatchedSpeed=0;}
         PocketRead100();
         PocketAsset104(true);
-        PhonePage100(PC,EA::Dial);PocketState100(TEXT("open"));
+        PhonePage100(PC,Cycling()?EA::Music:EA::Dial);PocketState100(TEXT("open"));
     }
     else
     {
@@ -80,6 +80,10 @@ void AThamesWalker::PhonePage100(APlayerController* PC,ThamesPocket::EApp Page)
         if(B.App==EA::Archive&&L.ReturnTo==1){Look=L.Pose;GoalFov=L.ShotFov;}
     }
     if(Page!=EA::Print&&Page!=EA::Archive&&(B.App==EA::Print||B.App==EA::Archive))PocketRelease104();
+    if(Page==EA::Music){
+        B.Music.Enter();
+        THAMES_EVENT96(Display,TEXT("R107 open app ride=%d song=%d"),int(Cycling()),B.Music.Chosen+1);
+    }
     if(Page==EA::Tiles&&!L.Tiles.Ready)L.Tiles.Start(FPlatformTime::Cycles()^++L.Shuffle);
     if(Page==EA::Pairs&&!L.Pairs.Ready)L.Pairs.Start(FPlatformTime::Cycles()^++L.Shuffle);
     if(Page==EA::Train&&!RidingMetro()&&Metro)
@@ -112,7 +116,7 @@ void AThamesWalker::PocketTick100(APlayerController* PC,float Delta)
     B.Change+=Delta;B.Time+=Delta;
     if(B.Dirty&&(B.IdleSave-=Delta)<=0.)PocketSave100();
     if(!B.Visible)return;
-    if((B.OnTrip&&!RidingMetro())||UI.bTitle||bWaiting||bFlying||bInAir||Cycling())
+    if((B.OnTrip&&!RidingMetro())||UI.bTitle||bWaiting||bFlying||bInAir||(Cycling()&&B.App!=EA::Music))
     {PhoneOpen100(PC,false);return;}
     const bool Car=RidingMetro()&&Metro->Step==FThamesMetro::EStep::Car;
     const bool At=ThamesPocket::InRange(Metro.Get());
@@ -143,7 +147,7 @@ void AThamesWalker::PocketInput100(APlayerController* PC)
     int Code=UI.Deferred;UI.Deferred=0;
     if(Key(EKeys::LeftMouseButton)&&!H.Lens())Code=UI.Hover;
     if(Code)H.Finger=1.;
-    if(!RidingMetro()&&Follow96()&&H.OnPage()&&H.App!=EA::Full&&H.App!=EA::Print)
+    if(!RidingMetro()&&!Cycling()&&Follow96()&&H.OnPage()&&H.App!=EA::Full&&H.App!=EA::Print)
     {
         if(Key(EKeys::LeftMouseButton)&&UI.bCursor&&UI.Pointer.X<UI.Size.X-504.)
         {H.Dragging=true;H.DragAt=UI.Pointer;}
@@ -165,6 +169,32 @@ void AThamesWalker::PocketInput100(APlayerController* PC)
         PocketState100(TEXT("step_off"));return;
     }
     if(Key(EKeys::O)||Code==PH::Stow){PhoneOpen100(PC,false);return;}
+    if(H.App==EA::Dial&&(Key(EKeys::J)||Code==PH::Music107)){
+        PhonePage100(PC,EA::Music);return;
+    }
+    if(H.App==EA::Music){
+        if(Code==PH::Back||Code==PH::Home||Key(EKeys::Escape)||Key(EKeys::RightMouseButton)){
+            if(Cycling())PhoneOpen100(PC,false);
+            else PhonePage100(PC,EA::Dial);
+            return;
+        }
+        auto& Deck107=H.Music;
+        const int Prev107=int(Key(EKeys::Left)||Key(EKeys::LeftBracket)||Code==PH::Prev);
+        const int Next107=int(Key(EKeys::Right)||Key(EKeys::RightBracket)||Code==PH::Next);
+        static const FKey Picks107[]={ EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six,EKeys::Seven,EKeys::Eight };
+        int Pick107=(Code>=PH::Record107&&Code<PH::Record107+ThamesRadio107::Count)?Code-PH::Record107:INDEX_NONE;
+        for(int J=0;J<ThamesRadio107::Count;++J)if(Key(Picks107[J]))Pick107=J;
+        if(Pick107>=0)Deck107.Pick(Pick107);
+        else if(Prev107!=Next107)Deck107.Skip(Next107-Prev107);
+        else if(Code==PH::Random107||Key(EKeys::R))Deck107.Randomize();
+        else if(Key(EKeys::P)||Key(EKeys::Enter)||Key(EKeys::SpaceBar)||Code==PH::Select){
+            if(Deck107.bPlay)Deck107.bPlay=false;else Deck107.Enter();
+        }else return;
+        THAMES_EVENT96(Display,TEXT("R107 select app ride=%d song=%d play=%d shuffle=%d pos=%.3f"),
+            int(Cycling()),Deck107.Chosen+1,int(Deck107.bPlay),int(Deck107.bShuffle),Deck107.Position);
+        H.Finger=1.;
+        return;
+    }
     if(Key(EKeys::M)){H.Deck=false;PhoneOpen100(PC,false);ShowPlan(PC,true);return;}
     if(Key(EKeys::P)){H.Site=Watching96>=0?Watching96:H.Site;PhonePage100(PC,EA::Story);return;}
     if(Key(EKeys::Tab)||Code==PH::Apps+2){PhonePage100(PC,EA::Train);return;}

@@ -124,7 +124,10 @@ void UOptic198::UpdateLocalRig(AWalkStudy183& A)
     static const FName Fold[]={TEXT("CrookL"),TEXT("CrookR"),TEXT("CuffL"),TEXT("CuffR"),TEXT("WindBack"),TEXT("RibL"),TEXT("RibR"),TEXT("Bias")};
     for(auto Key:Fold)Body[0]->SetMorphTarget(Key,A.Jacket->GetMorphTarget(Key));
     for(int i=0;i<Body.Num();++i)if(auto* Part=Body[i].Get()){
-        const bool Visible=A.Ensemble[i]->IsVisible()&&Part->GetSkeletalMeshAsset()!=nullptr;
+        // The raised neckline and scarf sit behind the eyes when bent over the bars.
+        // Keep them on the world character and its shadow, out of the handlebar lens.
+        const bool Collar107=A.Current[19]>.74f&&(i==8||i==4);
+        const bool Visible=!Collar107&&A.Ensemble[i]->IsVisible()&&Part->GetSkeletalMeshAsset()!=nullptr;
         if(Visible!=Part->IsVisible())Part->SetVisibility(Visible);
         if(!Visible)continue;
         Part->UpdateBounds();Part->MarkRenderDynamicDataDirty();
@@ -254,7 +257,29 @@ bool UOptic198::FrameRider104(const FOpticInput198& Input,FOpticView198& Out,dou
         Left*(FloatMove.X*.36)+FVector(0.,0.,RidingH+.42*FloatMove.Z+Input.HeightCm+Landing+3.*Tall105);
     Out.Eye=FMath::Lerp(Out.Eye,Seat,InSeat105);
     const FVector Offset=RootFrame.InverseTransformPosition(Out.Eye)-Accented.RotateVector(Centre);
-    NearRoot->SetRelativeTransform(FTransform(Accented,Offset*(1.-InSeat105)));
+    FTransform Near107(Accented,Offset*(1.-InSeat105));
+    if(Input.bCockpit107&&Ride>.0){
+        // The road sightline, eye position, shadow, wheel contacts and street copy
+        // remain the same. Project the rider AND bicycle in a single rigid frame.
+        // Neither yaw nor look pitch is a control input to that frame.
+        const double Mounted=Ease(Ride,.24,.98);
+        // Body, grips and front wheel are projected through one stable lens.
+        // The telescopic stem on the small trike brings tall collars closer to the lens.
+        constexpr double FrontVF=73.5;
+        Out.LayerScale=FMath::Lerp(Out.LayerScale,Input.bCompact107?.059f:.060f,float(Mounted));
+        const double FrontHF=2.*FMath::RadiansToDegrees(FMath::Atan(Ratio*FMath::Tan(.5*FMath::DegreesToRadians(FrontVF))));
+        Out.LayerFOV=FMath::Lerp(Out.LayerFOV,float(FMath::Clamp(FrontHF,78.,132.)),float(Mounted));
+        const double Angle=Input.bCompact107?35.5:27.5;
+        const FQuat Frame107(FVector::ForwardVector,FMath::DegreesToRadians(Angle));
+        const FVector Pivot107=Input.Grips107+FVector(0.,Input.bCompact107?-24.:-34.,Input.bCompact107?61.8:60.);
+        const FVector Eye107=RootFrame.InverseTransformPosition(Out.Eye);
+        const FTransform View107(Frame107,Eye107-Frame107.RotateVector(Pivot107));
+        FTransform Blended107;
+        Blended107.Blend(Near107,View107,Mounted);
+        Near107=Blended107;
+        Out.PitchLift=FMath::Lerp(Out.PitchLift,float(Angle),float(Mounted));
+    }
+    NearRoot->SetRelativeTransform(Near107);
     ChangeVisibility(true);UpdateLocalRig(A);
     return !(Out.Eye.ContainsNaN()||Accented.ContainsNaN());
 }

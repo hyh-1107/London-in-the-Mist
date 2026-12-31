@@ -322,7 +322,8 @@ struct FAcoustic100
         }
         Mix.Env=Water;
         for(int j=0;j<10;++j)Mix.Loops[j]=Scene[j];
-        Mix.Loops[10]=FGain{Audio==1?.86f:0.f,Audio==1?.86f:0.f,1.f};
+        const float Score107=Audio==1&&!Pawn->Ride96.Active()?.86f:0.f;
+        Mix.Loops[10]=FGain{Score107,Score107,1.f};
         if(bTrace&&Age>=Report){
             Report=Age+.147;
             if(Arch103)THAMES_EVENT96(Display,TEXT("ARCH103 %.3f %d %.3f %.5f %.2f %.2f %.2f"),

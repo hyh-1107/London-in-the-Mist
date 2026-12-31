@@ -6,6 +6,29 @@ namespace ThamesCircuit96
 {
 #include "ThamesRibbon98.inl"
 #include "ThamesInside99.inl"
+#include "ThamesSpans106.inl"
+const FBrief106& Brief106(int Course){return Briefs106[FMath::Clamp(Course,0,int(UE_ARRAY_COUNT(Briefs106))-1)];}
+TConstArrayView<FSpan106> Decks106(int Course)
+{
+    const auto& A=Brief106(Course);
+    return TConstArrayView<FSpan106>(Spans106+A.Index,A.N);
+}
+TConstArrayView<FFoot106> Seats106(int Course)
+{
+    const auto& A=Brief106(Course);
+    return TConstArrayView<FFoot106>(Feet106+A.FirstFoot,A.FeetCount);
+}
+const FSpan106* Deck106(int Course,double Arc,uint32 Ways)
+{
+    const FSpan106* Deck=nullptr;
+    for(const auto& Span:Decks106(Course))
+    {
+        if(!Span.Covers(Arc))continue;
+        if(!Span.Way){Deck=&Span;if(!Ways)return Deck;}
+        else if((Span.Way&Ways)&&Arc>Span.From&&Arc<Span.To)return &Span;
+    }
+    return Deck;
+}
 TConstArrayView<FInside99> Inside99(int Course)
 {
     int Begin=0,Count=0;
@@ -99,6 +122,15 @@ double FExtras98::Duration99(EGift98& K)const{
     Check(Grip,EGift98::Grip);Check(Nitro,EGift98::Gust);
     return Remaining;
 }
+FVector Signal106(const FLine98& Line,int Lens)
+{
+    const FVector A=Line.Sample(0.);
+    const FVector X=(Line.Sample(250.)-A).GetSafeNormal2D();
+    const FVector Y=FVector::UpVector^X;
+    FVector P=A+X*961.+Y*(81.*(Lens-1));
+    P.Z=Line.Sample(1015.).Z+402.;
+    return P;
+}
 FVector FLine98::Sample(double S)const
     {
         if(!Points||Last<1||Length<1.)return FVector::ZeroVector;
@@ -112,17 +144,7 @@ FVector FLine98::Sample(double S)const
     const double D=R.Wrap(Position,Length);
     if(Paths)for(const auto& J:Inside99(Course))
         if((Paths&J.Bit)&&J.Has(D))return J.Path.Sample((D-J.Start)*J.Path.Length/(J.End-J.Start));
-    if(Course>=3)
-    {
-        if(Shortcut&&R.InFork(D))return R.Cut.Sample(R.Offset(D));
-            return R.Road.Sample(D);
-        }
-        if(!Life.Runs95.IsValidIndex(Run))return FVector::ZeroVector;
-        const auto& Lane=Life.Runs95[Run];
-        const double I=(Start+Position)/Pitch;
-        const int A=FMath::FloorToInt(I),N=Lane.Course.Num();
-        const int K=(A%N+N)%N;
-        return FMath::Lerp(FVector(Lane.Course[K]),FVector(Lane.Course[(K+1)%N]),I-A);
+    return R.Road.Sample(D);
     }
     // The two lines compare on a shared arc for gates/rank only. Steering,
     // distance and AI speed operate in metres actually travelled, including
@@ -137,7 +159,7 @@ FVector FLine98::Sample(double S)const
     auto Subtract=[&](double Start99,double End99,double Saving){
         Total-=Saving*(LapsBefore+FMath::Clamp((Local-Start99)/(End99-Start99),0.,1.));
     };
-    if(Shortcut)Subtract(R.Fork,R.Merge,R.Merge-R.Fork-R.Cut.Length);
+    if(Shortcut&&R.Split())Subtract(R.Fork,R.Merge,R.Merge-R.Fork-R.Cut.Length);
     for(const auto& J:Inside99(Course))if(Paths&J.Bit)Subtract(J.Start,J.End,J.Saved());
     return Total;
 }
@@ -181,12 +203,14 @@ void FExtras98::Rejoin()
     {
         const auto& R=Meta();
         Fx.Marks.Reset();
+        if(!Items107())return;
         auto Mark=[&](double S,EGift98 Kind,bool Cut=false,uint32 Branch=0u){
         auto& P=Fx.Marks.AddDefaulted_GetRef();
         P.Arc=S;P.At=Lane98(Life,S,Cut,Branch);P.Cut=Cut;P.Kind=Kind;P.Branch=Branch;
         const FVector Delta=Lane98(Life,S+98.,Cut,Branch)-Lane98(Life,S-98.,Cut,Branch);
         P.Dir=Delta.GetSafeNormal2D();
         P.Slope=Delta.Z/FMath::Max(1.,Delta.Size2D());
+        if(const auto* Span=Deck106(Course,S,Branch))P.Cross106=Span->Cross(S);
         P.Radius=Kind==EGift98::Strip?(Cut?309.:Branch?396.:568.):Kind==EGift98::Ramp?255.:118.;
     };
     auto Straight=[&](double S,double A,double B,uint32 Mask=0u){
@@ -207,7 +231,7 @@ void FExtras98::Rejoin()
     };
     // Broad landing corridors and free headroom are required again at takeoff.
     // Never place a kicker on a roof or in the middle of a fork decision.
-    const bool Technical=Course==3||Course==5||Course==7;
+    const bool Technical=true;
     const int BoardSteps99=Technical?57:22;
     const int Boards=FMath::Clamp(FMath::RoundToInt(Length/17300.),2,19);
     for(int I=0;I<Boards;++I){
@@ -216,6 +240,10 @@ void FExtras98::Rejoin()
         for(int M=-BoardSteps99;M<=BoardSteps99;++M){
             const double D=Goal+M*(Technical?138.:351.);
             if(!Space(D,2800.)||D>Length-3400.)continue;
+            bool Approach106=false;
+            for(const auto& Span:Decks106(Course))
+                if(!Span.Way&&D>=Span.From-4600.&&D<=Span.To+1250.){Approach106=true;break;}
+            if(Approach106)continue;
             if(R.Split()&&(FMath::Abs(D-R.Fork)<2300.||FMath::Abs(D-R.Merge)<1200.))continue;
             const double Gap=Straight(D,525.,Technical?1700.:2670.);
             const double Rank=Gap+FMath::Abs(M)*1.15;

@@ -179,6 +179,7 @@ struct Sweep
             U n=outer.second&~End;
             if(L(outer.first)+n>bank.head->ni)return;
             for(U i=outer.first;i<outer.first+n;++i){
+                if(bank.Closed107(i))continue;
                 const Place& p=bank.sites[i];
                 if(p.tier==0||p.model>=bank.head->nm)continue;
                 const Model& m=bank.models[p.model];

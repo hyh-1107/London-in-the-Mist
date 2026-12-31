@@ -33,7 +33,7 @@ struct FTube
         const FColor Dye=P.Cut||Board?Amber:P.Branch?FColor(153,83,247):Blue;
         const int N=Board?3:P.Cut?2:P.Branch?3:4;
         const double Pitch=2.*P.Radius/N;
-        auto Pt=[&](double Q,double S){return P.At+P.Dir*Q+Y*S+Up*(3.5+P.Slope*Q+(Board?(Q/P.Radius+1.)*15.5:0.));};
+        auto Pt=[&](double Q,double S){return P.At+P.Dir*Q+Y*S+Up*(3.5+P.Slope*Q+P.Cross106*S+(Board?(Q/P.Radius+1.)*15.5:0.));};
         for(double Sign:{-1.,1.}){
             for(int i=0;i<N;++i){
                 const double Q=-P.Radius+i*Pitch;

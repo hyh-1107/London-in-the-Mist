@@ -400,7 +400,7 @@ bool AThamesWalker::Transit198Pose(float Delta,bool Third,bool Visible,const FVe
     const auto& B=Life.Rig.Bike;
     const bool RidingNow=Cycling();
     const bool Hidden=UI.bTitle||bWaiting||bTour||bCamera||RidingMetro()||!Visible||
-        Stay96.Panel==ThamesStay96::EPanel::Garage;
+        Stay96.Panel==ThamesStay96::EPanel::Garage||Stay96.BikeSheet106();
     if(Hidden&&!Resident.bFault){
         Resident.Pause();Life.Rig.Hide();Life.Rig.Bike.Hide();
         Life.bTravellerShown=false;return true;
@@ -457,6 +457,14 @@ bool AThamesWalker::Transit198Pose(float Delta,bool Third,bool Visible,const FVe
         D.RollDegrees=(B.Drive.model99==4&&B.Trick99!=2?0.f:float(.68*B.Roll))+(B.Trick99==2?59.f*C104.Trick:0.f);
         D.bPedalling=B.bPedal;D.bBoost=B.bBoost;D.bBraking=B.bBrake;
         D.bFootDown=!bInAir;D.PedalLoad=float(B.Effort*(B.bBoost?.98:.62));
+        // The compact three-wheeler has a high stem almost over the saddle.
+        // The long out-of-saddle road sprint puts the chest through the bars.
+        // Use the seated crank cycle and a small lean in both views. This is
+        // a pose input only. Wheel, cadence, sprint thrust and stamina are live.
+        if(B.Drive.model99==4){
+            D.bBoost=false;
+            D.PedalLoad=FMath::Min(.64f,D.PedalLoad);
+        }
         D.SeatShock=0.f;
     }else if(!Reset&&!bInAir&&!bDeck100&&!bRoofWalk&&!bFlying&&!Riding()&&!Resting()&&RestWeight<=.001f&&!Stay96.Mirror()&&A.MotionDriver->OnBike()<.001f){
         // One support probe per boot. The walker remains the sole authority
@@ -487,6 +495,13 @@ bool AThamesWalker::Transit198Pose(float Delta,bool Third,bool Visible,const FVe
         // Preserve the pawn's landing and stairs filter. The saddle shift is
         // already in the actor, so do not add it again to the foreground.
         Eye.ViewBase=Body+(A.GetActorLocation()-Origin);
+        Eye.bCockpit107=D.Kit.bExternal;
+        Eye.bCompact107=B.Drive.model99==4;
+        if(Eye.bCockpit107){
+            Eye.Grips107=(D.Kit.GripA+D.Kit.GripB)*.5*D.Kit.Scale;
+            Eye.Grips107.X=0.;
+            Eye.Grips107.Z+=A.MotionDriver->VehicleLocal().GetLocation().Z;
+        }
         // Both exceptional profiles are physical parts. Keep them under the sightline
         // at rest and speed without hiding the load or changing the player's aim.
         const double Front104=B.Drive.model99==7?1.:(B.Drive.model99==6?.81:0.);
@@ -498,6 +513,11 @@ bool AThamesWalker::Transit198Pose(float Delta,bool Third,bool Visible,const FVe
         if(auto* C=Life.Avatar.Get())C->SetVisibility(false);
         if(auto* C=Life.FaceBounce.Get())C->SetVisibility(false);
         A.SetActorHiddenInGame(false);
+    }
+    if(!Reset&&!RidingNow&&Life.Rig.bMeasureFeet&&
+       A.MotionDriver->ShoePair107(A.Jacket->GetComponentSpaceTransforms(),Applied104.Female(),Life.Rig.Sole107)){
+        Life.Rig.StepPhase107=A.MotionDriver->WalkingPhase();
+        Life.Rig.SoleSource107=1;
     }
     Resident.bActive=true;Resident.bEye=!Third;
     Resident.Props(Life.Rig,!Third,C104.Phone>.001f);
@@ -521,12 +541,12 @@ void AThamesWalker::MotionCheck105(const FString& Label)const
         ShelfDistance=Shelf.GetLocation().Size();
         // The live game binds Fleet rather than the turntable's placeholder bike.
         // Compare all visible world components, including procedural frames.
-        const auto Compare=[](const auto& Local,const auto& Street,double& Worst){
+        const auto Compare=[A](const auto& Local,const auto& Street,double& Worst){
             for(int32 K=0;K<int32(UE_ARRAY_COUNT(Local));++K){
                 auto* Near=Local[K].Get();auto* Outer=Street[K].Get();
                 if(Near&&Outer&&Near->IsVisible()&&Outer->IsVisible()){
-                    const FTransform& X=Near->GetComponentTransform();
-                    const FTransform& Y=Outer->GetComponentTransform();
+                    const FTransform X=Near->GetComponentTransform().GetRelativeTransform(A->Sight->NearRoot->GetComponentTransform());
+                    const FTransform Y=Outer->GetComponentTransform().GetRelativeTransform(A->GetActorTransform());
                     Worst=FMath::Max(Worst,FVector::Dist(X.GetLocation(),Y.GetLocation())+
                         FMath::RadiansToDegrees(X.GetRotation().AngularDistance(Y.GetRotation())));
                 }

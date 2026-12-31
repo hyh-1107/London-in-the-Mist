@@ -8,22 +8,56 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
+#include "Async/Async.h"
 
 namespace ThamesCircuit96 {
 static FString TapePath(const FCircuit& C){
     return FPaths::ProjectSavedDir()/TEXT("CityRide")/(C.RecordKey(C.Course)+TEXT(".trail"));
 }
+void FCircuit::FinishTrail106(bool Wait){
+    if(!PendingTrail106.IsValid()||(!Wait&&!PendingTrail106.IsReady()))return;
+    const double Before106=FPlatformTime::Seconds();
+    const FTrailResult106 Report106=PendingTrail106.Get();
+    PendingTrail106=TFuture<FTrailResult106>();
+    THAMES_EVENT96(Display,TEXT("R106 trail count=%d saved=%d packMs=%.3f fileMs=%.3f waitMs=%.3f join=%d"),
+        Report106.Points,int(Report106.bSaved),Report106.TextMs,Report106.FileMs,
+        1000.*(FPlatformTime::Seconds()-Before106),int(Wait));
+    if(!Report106.bSaved)UE_LOG(LogTemp,Warning,TEXT("Replay write failed. The lap time is stored separately."));
+}
 void FCircuit::SaveTape(bool Test){
     if(Test||Tape.Num()<2||Tape.Num()>=18000)return;
-    FString S=FString::Printf(TEXT("R1 %.4f\n"),Time);
-    for(const FVector4& Q:Tape) S+=FString::Printf(TEXT("%.2f %.2f %.2f %.4f\n"),Q.X,Q.Y,Q.Z,Q.W);
+    FinishTrail106(true);
+    // Capture both key and run on the game thread. ClearPack immediately frees the
+    // active ride; neither the rider, the controller nor the INI cache is shared.
     const FString Path=TapePath(*this);
-    IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path),true);
-    if(FFileHelper::SaveStringToFile(S,*(Path+TEXT(".tmp")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
-        IFileManager::Get().Move(*Path,*(Path+TEXT(".tmp")),true,false);
+    PendingTrail106=Async(EAsyncExecution::ThreadPool,[Path,FinalTime=Time,Points=MoveTemp(Tape)](){
+        FTrailResult106 Receipt;
+        Receipt.Points=Points.Num();
+        const double Begin=FPlatformTime::Seconds();
+        FString S;
+        S.Reserve(32+Points.Num()*48);
+        S.Appendf(TEXT("R1 %.4f\n"),FinalTime);
+        for(const FVector4& Q:Points)S.Appendf(TEXT("%.2f %.2f %.2f %.4f\n"),Q.X,Q.Y,Q.Z,Q.W);
+        const double Packed=FPlatformTime::Seconds();
+        Receipt.TextMs=(Packed-Begin)*1000.;
+        auto& FS=IFileManager::Get();
+        const FString Tmp=Path+TEXT(".tmp"),Old=Path+TEXT(".prev");
+        // Preserve the last usable replay on replacement. Never truncate a live trail.
+        if(FS.MakeDirectory(*FPaths::GetPath(Path),true)&&
+           FFileHelper::SaveStringToFile(S,*Tmp,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)&&
+           FS.FileSize(*Tmp)==S.Len()&&
+           (!FS.FileExists(*Path)||FS.Copy(*Old,*Path,true,false,false)==COPY_OK)){
+            Receipt.bSaved=FS.Move(*Path,*Tmp,true,false,false,true);
+            if(!Receipt.bSaved&&!FS.FileExists(*Path)&&FS.FileExists(*Old))
+                FS.Copy(*Path,*Old,false,false,false);
+        }
+        Receipt.FileMs=1000.*(FPlatformTime::Seconds()-Packed);
+        return Receipt;
+    });
 }
 void FCircuit::LoadTape(bool Test){
     if(Test||Format||Best[Course]<=0.)return;
+    FinishTrail106(true);
     const FString Path=TapePath(*this);
     const int64 Size=IFileManager::Get().FileSize(*Path);
     if(Size<20||Size>1800000)return;
@@ -75,9 +109,14 @@ void AThamesWalker::RidePackStep(double TimeStep104){
     if(ThamesEvents96::Active()&&TimeStep104>0.&&FMath::FloorToInt(C.Time*2.)>FMath::FloorToInt((C.Time-TimeStep104)*2.)){
         const auto& Bike=Life.Rig.Bike;
         int Seen=0;for(const auto& Rider:C.Pack)if(Rider.Visible)++Seen;
-        if(C.Course>=3&&FMath::FloorToInt(C.Time)>FMath::FloorToInt(C.Time-TimeStep104))
+        if(FMath::FloorToInt(C.Time)>FMath::FloorToInt(C.Time-TimeStep104))
             THAMES_EVENT96(Display,TEXT("RIBBON98 point t=%.2f arc=%.2f error=%.2f pos=%s v=%.1f dir=%.1f air=%d blocked=%d"),C.Time,C.Arc*.01,C.Error,*Feet.ToString(),Bike.Speed,Bike.Heading,int(bInAir),Blocked);
         THAMES_EVENT96(Display,TEXT("R1 sample t=%.2f lap=%d place=%d visible=%d speed=%.2f reserve=%.3f gear=%d rpm=%.2f draft=%.2f"),C.Time,C.Lap+1,C.Place,Seen,Bike.Speed*.036,Bike.Drive.reserve,Bike.Drive.gear,Bike.Drive.cadence,PriorDraft);
+    }
+    if(C.Format&&ThamesEvents96::Active()&&TimeStep104>0.&&FMath::FloorToInt(C.Time)>FMath::FloorToInt(C.Time-TimeStep104)){
+        THAMES_EVENT96(Display,TEXT("R107 pack time=%.2f s=%.2f gap=%.2f,%.2f,%.2f,%.2f active=%d%d%d%d cost=%.3f kick=%.2f"),
+            C.Time,C.Arc*.01,(C.Pack[0].Progress-Ours)*.01,(C.Pack[1].Progress-Ours)*.01,(C.Pack[2].Progress-Ours)*.01,(C.Pack[3].Progress-Ours)*.01,
+            int(C.Pack[0].Visible),int(C.Pack[1].Visible),int(C.Pack[2].Visible),int(C.Pack[3].Visible),Life.Rig.Bike.Drive.reserve,C.Kick107);
     }
     C.Place=1; C.Shelter=0.;
     if(!C.Format){
@@ -95,6 +134,11 @@ void AThamesWalker::RidePackStep(double TimeStep104){
         const bool Ghost=!C.Format;
         bool DynamicZ=Ghost;
         B.Rise99=0.;
+        if(!Ghost){
+            // One-make grid. Keep separate riders, colours, attack timing and lines.
+            B.Drive.model99=C.Chassis99;B.Drive.Ratio102=C.Ratio102;
+            B.Livery102=(Life.Rig.Bike.Livery102+1+I%3)%4;
+        }
         if(Ghost){
             B.Drive.model99=C.Chassis99;B.Drive.Ratio102=C.Ratio102;B.Livery102=Life.Rig.Bike.Livery102;
             if(C.Time>C.Playback.Last().W){Hide();continue;}
@@ -147,22 +191,29 @@ void AThamesWalker::RidePackStep(double TimeStep104){
                 A.Ways=0;
                 int Sequence=0;
                 for(const auto& J:Inside99(C.Course)){
-                    if(((Sequence++ + I + LapId)%3)==1)A.Ways|=J.Bit;
+                    // The specialist trades distance for the technical line.
+                    // Other racers choose independently and commit for the lap.
+                    const int Decision=(Sequence++*7+LapId*3+C.Course+I*5)%11;
+                    const double Benefit=J.Saved()*.01;
+                    const int Threshold=I==0?7:I==2?6:I==1?5:4;
+                    if(Decision<Threshold+(Benefit>50.?2:Benefit<19.?-2:0))A.Ways|=J.Bit;
                 }
             }
             auto Ahead=[&](double OffsetCm){return C.Lane98(Life,C.Ahead98(A.Progress,OffsetCm,A.Cut,A.Ways),A.Cut,A.Ways);};
-            const double Focus=FMath::Min(470.,.4*A.Pace);
+            const double Focus=FMath::Min(187.,.159*A.Pace);
             const FVector F=Ahead(Focus)-Ahead(Focus-172.);
             const FVector G=Ahead(Focus+172.)-Ahead(Focus);
             const double Curve=FMath::Acos(FMath::Clamp(F.GetSafeNormal2D()|G.GetSafeNormal2D(),-1.,1.));
-            const double Friction=1.-.22*Wet;
-            double Safe=FMath::Min(FMath::Clamp(149.*Friction/FMath::Max(Curve,.01),217.,2490.),
-                FMath::Sqrt(172.*790.*Friction/FMath::Max(.018,Curve)));
+            const auto* DeckNow106=Deck106(C.Course,Here,A.Ways);
+            const double Apex106=DeckNow106?FMath::Abs(DeckNow106->Cross(Here)):0.;
+            const double Friction=(1.-.22*Wet)*(1.009+.44*Apex106)*B.Drive.Corner99()*(C.Style==LondonRide::Mode::Leisure?.948:1.);
+            double Safe=FMath::Min(FMath::Clamp(154.*Friction/FMath::Max(Curve,.01),217.,2750.),
+                FMath::Sqrt(172.*808.*Friction/FMath::Max(.018,Curve)));
             for(double S=480.;S<A.Pace*A.Pace*.00058+480.;S+=326.){
                 const FVector V=Ahead(S);
                 const FVector In99=(V-Ahead(S-185.)).GetSafeNormal2D(),Out99=(Ahead(S+185.)-V).GetSafeNormal2D();
                 const double Theta=FMath::Acos(FMath::Clamp(In99|Out99,-1.,1.));
-                if(Theta>.04)Safe=FMath::Min(Safe,FMath::Sqrt(185.*790.*Friction/Theta+2.*860.*FMath::Max(0.,S-164.)));
+                if(Theta>.04)Safe=FMath::Min(Safe,FMath::Sqrt(185.*808.*Friction/Theta+2.*894.*FMath::Max(0.,S-164.)));
             }
             const auto Branches99=Inside99(C.Course);
             const FMark98* Ramp99=nullptr;
@@ -176,37 +227,28 @@ void AThamesWalker::RidePackStep(double TimeStep104){
                 }
                 if(M.Kind==EGift98::Strip&&M.Arc-M.Radius>=Here-1.&&(!Strip99||M.Arc<Strip99->Arc))Strip99=&M;
             }
-            if(Ramp99&&(C.Course==3||C.Course==5||C.Course==7))
+            if(Ramp99)
                 Safe=FMath::Min(Safe,FMath::Sqrt(1260.*1260.+2.*883.*FMath::Max(0.,Ramp99->Arc-Here-192.)));
             const double Gap=Ours-A.Progress;
-            double Tow=(Gap>190.&&Gap<795.&&FMath::Abs(A.Lane)<122.)?.83:0.;
             bool Close=false;
             for(const auto& Other:C.Pack){
                 if(&Other==&A||Other.Ended>0.)continue;
                 const double Gap2=Other.Progress-A.Progress;
                 if(FMath::Abs(Other.Lane-A.Lane)<65.&&Gap2>0.&&Gap2<675.){
-                    if(Gap2>198.)Tow=1.;
                     if(Gap2<310.)Close=true;
                 }
             }
-            const bool Final=End-A.Progress<7500.+I*1875.;
-            // Different preferred efforts, with no warping or changes to player speed.
-            const bool Closing=Gap>425.&&Gap<1900.;
-            const bool Attack=Final||Closing||Close||Gap>=1900.||FMath::Fmod(C.Time+I*5.4,16.+I*1.2)<(I==0?11.:8.7);
+            const double Slope106=F.Rotation().Pitch;
             const bool Narrow=A.Cut&&Meta.InFork(Here);
             const bool Thin99=Ramp99&&Ramp99->Arc-Here<2240.;
-            const double Offset=(I%2?1.:-1.)*(Close?176.:(I<2?94.:122.))*(Narrow?.21:Thin99?.48:C.Course>=3?.58:1.);
+            const double ApexSide106=FMath::Clamp((F.GetSafeNormal2D()^G.GetSafeNormal2D()).Z*298.,-50.,50.);
+            const double Width106=DeckNow106?DeckNow106->Half(Here)-92.:125.;
+            const double Offset=FMath::Clamp((I%2?1.:-1.)*(Close?158.:(I<2?99.:125.))*
+                (Narrow?.21:Thin99?.41:DeckNow106?.91:.64)+ApexSide106*(Close?.11:.47),-Width106,Width106);
             A.Lane+=FMath::Clamp(Offset-A.Lane,-128.*Dt,128.*Dt);
             LondonRide::Input In;
-            In.sprint=Attack; In.pedal=A.Pace<Safe+15.;In.brake=A.Pace>Safe+45.;
-            In.gradeDegrees=F.Rotation().Pitch;In.wet=Wet;In.draft=Tow;
-            B.Drive.model99=((C.Chassis99+I+1)%ThamesCycles102::Count);
-            B.Livery102=I%4;
-            const double GroupPace=FMath::Lerp(1.,Life.Rig.Bike.Drive.SpeedScale99(),.9);
-            const double Target102=(Attack?(18.88+.35*I+(Closing?.54:0.)):(13.8+.41*I))*GroupPace;
-            In.target=FMath::Min(Target102,19.4*B.Drive.SpeedScale99());
-            if(A.Man.Bike.Drive.reserve<.18&&!Final&&!Closing)In.sprint=false;
-            if(!In.sprint&&Attack)In.target=14.5+.27*I;
+            In.gradeDegrees=Slope106;In.wet=Wet;
+            #include "ThamesPace107.inl"
             const double Previous=A.Pace;
             A.Pace=B.Drive.Advance(A.Pace*.01,Dt,In)*100.;
             if(A.Pace>Safe)A.Pace=FMath::Max(Safe,A.Pace-280.*Dt);
@@ -252,18 +294,24 @@ void AThamesWalker::RidePackStep(double TimeStep104){
                 else B.bPedal=B.bBoost=false;
             }
             if(A.Progress>Ours)++C.Place;
-            if(A.Progress>=End){A.Ended=C.Time;Hide();continue;}
+            if(A.Progress>=End){
+                A.Ended=C.Time-FMath::Clamp((A.Progress-End)/FMath::Max(1.,Step99),0.,1.)*Dt;
+                THAMES_EVENT96(Display,TEXT("R106 rival course=%d id=%d elapsed=%.3f model=%d ways=%u"),C.Course+1,I,A.Ended,B.Drive.model99,A.Ways);
+                Hide();continue;
+            }
             if(FMath::Abs(A.Progress-Ours)>7300.){Hide();continue;}
             Dir=Ahead(55.)-Ahead(-55.);
             const FVector Right=(FVector::UpVector^Dir).GetSafeNormal();
             Loc=Ahead(0.)+Right*A.Lane;
-            if(A.Progress>Ours+172.&&A.Progress<Ours+840.&&FVector::Dist2D(Feet,Loc)<855.
-                && FMath::Abs(Feet.Z-Loc.Z)<120.&& FMath::Abs((Feet-Loc)|Right)<150. && FMath::Abs(FRotator::NormalizeAxis(Dir.Rotation().Yaw-Life.Rig.Bike.Heading))<30.)
-                C.Shelter=FMath::Max(C.Shelter,1.-(A.Progress-Ours-172.)/750.);
+            const double New106=Meta.Wrap(A.Progress,C.Length);
+            if(const auto* Support106=Deck106(C.Course,New106,A.Ways)){
+                Loc.Z+=A.Lane*Support106->Cross(New106);
+                DynamicZ=true;
+            }
         }
         }
         const double Dist=FVector::DistSquared(Feet,Loc);
-        if(Dist>FMath::Square(7000.)||Dist<FMath::Square(Ghost?175.:80.)||FVector::DistSquared2D(CameraPosition,Loc)<FMath::Square(253.)){
+        if(Dist>FMath::Square(7000.)||Dist<FMath::Square(Ghost?175.:80.)||(C.Phase!=EPhase::Line&&FVector::DistSquared2D(CameraPosition,Loc)<FMath::Square(157.))){
             Hide();continue;
         }
         FVector Ground=Loc;
@@ -288,7 +336,7 @@ void AThamesWalker::RidePackStep(double TimeStep104){
         B.Grade=Heading.Pitch;B.Heading=Heading.Yaw;B.Speed=A.Pace;
         const double Nose99=A.Air99>=0.?FMath::Clamp((448.-981.*A.Air99)*.021,-9.,10.):0.;
         B.Nose+=(Nose99-B.Nose)*(1.-FMath::Exp(-14.*Dt));
-        B.Roll=FMath::Lerp(B.Roll,FMath::Clamp(Swing/FMath::Max(.005,Dt)*.38,-27.,27.),.16);
+        B.Roll=C.Phase==EPhase::Line?0.:FMath::Lerp(B.Roll,FMath::Clamp(Swing/FMath::Max(.005,Dt)*.38,-27.,27.),.16);
         B.Wheel=FMath::Fmod(B.Wheel+A.Pace*Dt/34.,1485.*2.*UE_DOUBLE_PI);
         if(B.bPedal)B.CrankAngle=FMath::Fmod(B.CrankAngle+A.Pace*Dt*.01*2.*UE_DOUBLE_PI/B.Drive.Development(),2.*UE_DOUBLE_PI);
         B.Support=A.Pace<9.?1.:0.;B.Effort=B.bPedal?1.:0.;
@@ -300,10 +348,30 @@ void AThamesWalker::RidePackStep(double TimeStep104){
         }
         A.Visible=A.Man.Present(A.Man.Whole,Ground,float(B.Heading),float(A.Pace),float(Dt),0,0,false);
         B.Draw(this,Ground,true,A.Visible);
+        if(!Ghost&&A.Visible&&!bInAir&&C.Phase==EPhase::Run&&A.Air99<0.&&A.Pace>430.){
+            const double Gap107=A.Progress-Ours;
+            const FVector Tow107=Ground-Feet;
+            const FVector Line107=Dir.GetSafeNormal2D();
+            const double Side107=FMath::Abs((Line107^Tow107).Z);
+            if(Gap107>=135.&&Gap107<1800.&&(Tow107|Line107)>.89*Gap107&&
+                FMath::Abs(Tow107.Z)<145.&&Side107<205.&&
+                FMath::Abs(FRotator::NormalizeAxis(Heading.Yaw-Life.Rig.Bike.Heading))<24.){
+                const auto* Junction=C.InsideAt99(C.Arc,false);
+                if(!Junction||!((A.Ways^C.Fx.Ways)&Junction->Bit)){
+                    const double Amount=(1.-FMath::SmoothStep(255.,1800.,Gap107))*(1.-FMath::SmoothStep(75.,205.,Side107));
+                    C.Shelter=FMath::Max(C.Shelter,Amount);
+                }
+            }
+        }
         static const bool Audit102=FParse::Param(FCommandLine::Get(),TEXT("THMeasure102"));
         if(Audit102&&A.Visible&&GFrameCounter%30==0){
             const auto& Outfit=A.Man.Whole;
             THAMES_EVENT96(Display,TEXT("TRICOT102 frame=%llu rider=%d preset=%d key=%08X match=%d cm=%.2f level=%d triangles=%d"),static_cast<unsigned long long>(GFrameCounter),I,Outfit.Last.Cast(),Outfit.Last.Key(),int(Outfit.WardrobeMatches()),FVector::Distance(Feet,Ground),A.Man.Body->GetPredictedLODLevel(),Outfit.Triangles());
         }
+    }
+    if(C.Format&&C.Phase==EPhase::Run){
+        const double Ramp=C.Shelter>PriorDraft?10.5:8.3;
+        C.Shelter=FMath::Lerp(PriorDraft,C.Shelter,1.-FMath::Exp(-Ramp*TimeStep104));
+        if(C.Shelter<.002)C.Shelter=0.;
     }
 }

@@ -36,7 +36,7 @@ namespace ThamesEvents96
     {
         // Detailed pose/audio captures can cover several hundred activity records.
         // Only available in an explicit SurveyTest, flush after timing; keep the cap.
-        static const int Limit=((FParse::Param(FCommandLine::Get(),TEXT("THTown104"))||FParse::Param(FCommandLine::Get(),TEXT("THRange104")))?4096:512)*1024;
+        static const int Limit=((FParse::Param(FCommandLine::Get(),TEXT("THRaceBook106"))||FParse::Param(FCommandLine::Get(),TEXT("THTown104"))||FParse::Param(FCommandLine::Get(),TEXT("THRange104")))?4096:512)*1024;
         if(Buffer.Len()+Line.Len()+1>Limit){Overflow=true;return;}
         Buffer+=Line;Buffer+=TEXT("\n");
     }

@@ -21,6 +21,17 @@ public:
     UPROPERTY(VisibleAnywhere, Category="London")
     FName SurveyId;
     virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+    void CourseClear107(uint8 Mask107);
+private:
+    struct FParked107 {
+        TWeakObjectPtr<class UStaticMeshComponent> Unit;
+        int32 Instance=INDEX_NONE;
+        FTransform Pose=FTransform::Identity;
+        ECollisionEnabled::Type Collision=ECollisionEnabled::NoCollision;
+        bool Hidden=false;
+    };
+    TArray<FParked107> Parked107;
 };
 
 /** Soft references allow the cooker to discover resources without loading every moving model at startup. */

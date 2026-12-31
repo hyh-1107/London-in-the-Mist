@@ -8,6 +8,9 @@ inline double Bound(double x,double lo,double hi){return x<lo?lo:(x>hi?hi:x);}
 struct Input {
     double target=6.8, gradeDegrees=0., wet=0., draft=0.;
     bool pedal=false, brake=false, sprint=false;
+    // Set for the round-one trial only. Fixed-step costs are shared by all five bikes.
+    bool peloton107=false, trailingBrake107=false;
+    double break107=0.;
     Mode mode=Mode::Sport;
 };
 struct Drive {
@@ -83,13 +86,18 @@ struct Drive {
             const bool burst=drive&&in.sprint&&!spent;
             const double effort=burst?Bound(reserve/.22,0.,1.):0.;
             surge+=(effort-surge)*(1.-std::exp(-5.*h));
-            const double requested=in.sprint?Bound(in.target,0.,12.)+(in.target-Bound(in.target,0.,12.))*surge:in.target;
-            const double target=Bound(requested,.5,model99>0?26.6:21.5);
+            const double easy=in.peloton107?Table102(model99).Speed*.715:12.;
+            double requested=in.sprint?Bound(in.target,0.,easy)+(in.target-Bound(in.target,0.,easy))*surge:in.target;
+            if(in.peloton107&&drive){
+                const double exit=Bound(in.break107,0.,1.);
+                requested*=1.+(.029+.041*surge)*shelter+.092*exit*surge;
+            }
+            const double target=Bound(requested,.5,in.peloton107?28.3:model99>0?26.6:21.5);
             const double rpm=speed*60./Development();
             const double cadenceFactor=in.mode==Mode::Manual?
                 Bound(1.-Bound(rpm-104.,0.,60.)/42.-Bound(61.-rpm,0.,61.)*.010*(gear-1)/7.,0.,1.):1.;
             const double rolling=.075+.038*wet;
-            const double aero=.0037*(1.-.32*shelter);
+            const double aero=.0037*(1.-(in.peloton107?.49:.32)*shelter);
             const double resistance=rolling+aero*speed*speed+hill;
             const double gradeComp=Bound(.65*hill,0.,.42);
             const double legs=Bound((target-speed)*1.65+rolling+.0037*target*target+gradeComp,0.,
@@ -101,7 +109,19 @@ struct Drive {
             const double refSpeed=9.7;
             const double refWork=Bound((rolling+aero*refSpeed*refSpeed+hill)*refSpeed/5.7,0.,1.);
             const double load=Bound(force*speed/5.7,0.,refWork);
-            if(burst)reserve-=h*(.020+.024*load)/(3.42*Table102(model99).Range)*(in.mode==Mode::Leisure?.45:1.)*(1.-.32*shelter);
+            if(in.peloton107){
+                // A hard effort costs even on a fast descent. Assisted cornering cannot
+                // refill a whole interval just because the sprint key stayed held.
+                const double relief=Bound(1.-.50*shelter,.50,1.);
+                if(burst){
+                    const double uphill=Bound(hill*.007,0.,.013);
+                    const double rate=.0178+.0098*load+uphill+.005*Bound(force/4.,0.,1.);
+                    reserve-=h*rate*relief*(in.mode==Mode::Leisure?.72:1.)/Table102(model99).Range;
+                }else{
+                    const double gain=in.trailingBrake107?.008:(drive?.018:.029);
+                    reserve+=h*gain*(1.+.32*shelter);
+                }
+            }else if(burst)reserve-=h*(.020+.024*load)/(3.42*Table102(model99).Range)*(in.mode==Mode::Leisure?.45:1.)*(1.-.32*shelter);
             else reserve+=h*(drive?.020:.056);
             reserve=Bound(reserve,0.,1.);
             const double accel=in.brake?-Brake102(wet)-hill:force-resistance;

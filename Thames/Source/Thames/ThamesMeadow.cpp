@@ -276,6 +276,16 @@ void UThamesMeadow::ConfigureCanopy(UStaticMeshComponent* Part) const
     }
 }
 
+// Only on start/exit. Districts that streamed in later see the same world-local state.
+void UThamesMeadow::SetRaceStreets107(uint8 Active)
+{
+    if(Active==RaceStreets107)return;
+    if(Active&&RaceStreets107)SetRaceStreets107(0);
+    RaceStreets107=Active;
+    for(TActorIterator<AThamesDistrict> It(GetWorld());It;++It)
+        if(It->HasActorBegunPlay()&&It->Layer==TEXT("Street"))It->CourseClear107(Active);
+}
+
 void UThamesMeadow::Configure(AThamesDistrict& District) const
 {
     const bool bTree=District.Layer==TEXT("Foliage");
