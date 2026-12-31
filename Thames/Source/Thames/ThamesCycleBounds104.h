@@ -48,9 +48,10 @@ struct Slab
     float first=-1.e20f,last=1.f;
     float embed=1.e20f;
     bool entering=false;
+    V plane{},shallow{};
     // Intersect the time intervals on all separating axes. A touch parallel to a
     // surface is free. From interpenetration only allow motion that isn't deeper.
-    bool Limit(float low,float high,float delta,float len2)
+    bool Limit(float low,float high,float delta,float len2,V axis={0,0,1})
     {
         if(len2<1.e-11f)return true;
         if(low<=0.f&&high>=0.f){
@@ -59,18 +60,20 @@ struct Slab
             if(d*d<embed*len2){
                 embed=d*d/len2;
                 entering=atMin?delta>0.f:delta<0.f;
+                shallow=axis*(atMin?-1.f:1.f);
             }
         }
         if(delta*delta<1.e-9f*len2)return low<=0.f&&high>=0.f;
         float a=low/delta,b=high/delta;
-        first=Larger(first,Smaller(a,b));last=Smaller(last,Larger(a,b));
+        if(Smaller(a,b)>first){first=Smaller(a,b);plane=axis*(delta>0.f?-1.f:1.f);}
+        last=Smaller(last,Larger(a,b));
         return last>=0.f&&last>=first&&first<=1.f;
     }
     bool Range(V axis,const Pad& p,V a,V b,V c)
     {
         const float x=axis.dot(a-p.c),y=axis.dot(b-p.c),z=axis.dot(c-p.c);
         const float width=Abs3(axis).dot(p.e);
-        return Limit(Smaller(x,Smaller(y,z))-width,Larger(x,Larger(y,z))+width,axis.dot(step),axis.dot(axis));
+        return Limit(Smaller(x,Smaller(y,z))-width,Larger(x,Larger(y,z))+width,axis.dot(step),axis.dot(axis),axis);
     }
     bool Edges(V e,const Pad& p,V a,V b,V c)
     {
@@ -81,6 +84,7 @@ struct Slab
 struct Sweep
 {
     V from,fwd,side,step,worldStep;
+    V outward{};
     Pad pads[5];
     float tilt=0.f,limit=1.01f,margin=0.f;
     int which=0,kind=0,key=-1;
@@ -109,24 +113,26 @@ struct Sweep
         if(!h.Touch(test))return false;
         const float t=Larger(0.f,h.first);
         if(t>=limit)return false;
+        const V n=h.first<0.f?h.shallow:h.plane;
+        outward=fwd*(n.x-tilt*n.z)+side*n.y;
         which=band;kind=what;key=id;limit=t;clearance=std::sqrt(h.embed);return true;
     }
     // Visible people are upright moving columns. The sweep also covers a fast
     // jump or a short reverse stroke between any two snapshots of the crowd.
-    void Person(V origin,float radius,float height,int id)
+    void Person(V origin,float radius,float height,int id,int type=1)
     {
         const V q=Map(origin);
         for(int i=0;i<5;++i){
             const Pad& p=pads[i];Slab h{step};
             const V v=q-p.c;
             const float x=p.e.x+radius, y=p.e.y+radius;
-            if(!h.Limit(v.x-x,v.x+x,step.x,1.f)||!h.Limit(v.y-y,v.y+y,step.y,1.f)||
+            if(!h.Limit(v.x-x,v.x+x,step.x,1.f,{1,0,0})||!h.Limit(v.y-y,v.y+y,step.y,1.f,{0,1,0})||
                !h.Limit(v.z-p.e.z,v.z+p.e.z+height,step.z,1.f))continue;
             // Four chamfered corners approximate a round jacket, not a big square.
             const float k=p.e.x+p.e.y+1.414214f*radius;
-            if(!h.Limit(v.x+v.y-k,v.x+v.y+k,step.x+step.y,2.f)||
-               !h.Limit(v.x-v.y-k,v.x-v.y+k,step.x-step.y,2.f))continue;
-            Store(h,i,1,id);
+            if(!h.Limit(v.x+v.y-k,v.x+v.y+k,step.x+step.y,2.f,{1,1,0})||
+               !h.Limit(v.x-v.y-k,v.x-v.y+k,step.x-step.y,2.f,{1,-1,0}))continue;
+            Store(h,i,type,id);
         }
     }
     void Car(V origin,V nose,float halfLength,float halfWidth,float height,int id)
@@ -137,10 +143,10 @@ struct Sweep
             const Pad& p=pads[i];Slab h{step};const V d=q-p.c;
             const float x=extent.x+p.e.x, y=extent.y+p.e.y;
             const float length=halfLength+Abs3(a).dot(p.e), width=halfWidth+Abs3(b).dot(p.e);
-            if(!h.Limit(d.x-x,d.x+x,step.x,1.f)||!h.Limit(d.y-y,d.y+y,step.y,1.f)||
+            if(!h.Limit(d.x-x,d.x+x,step.x,1.f,{1,0,0})||!h.Limit(d.y-y,d.y+y,step.y,1.f,{0,1,0})||
                !h.Limit(d.z-p.e.z,d.z+p.e.z+height,step.z,1.f)||
-               !h.Limit(d.dot(a)-length,d.dot(a)+length,step.dot(a),1.f)||
-               !h.Limit(d.dot(b)-width,d.dot(b)+width,step.dot(b),1.f))continue;
+               !h.Limit(d.dot(a)-length,d.dot(a)+length,step.dot(a),1.f,a)||
+               !h.Limit(d.dot(b)-width,d.dot(b)+width,step.dot(b),1.f,b))continue;
             Store(h,i,2,id);
         }
     }
@@ -157,7 +163,7 @@ struct Sweep
             const V u=low-p.c-p.e,v=high-p.c+p.e;
             if(u.y>Larger(0.f,step.y)||v.y<Smaller(0.f,step.y)||u.z>Larger(0.f,step.z)||v.z<Smaller(0.f,step.z))continue;
             Slab h{step};
-            if(!h.Limit(u.x,v.x,step.x,1.f)||!h.Limit(u.y,v.y,step.y,1.f)||!h.Limit(u.z,v.z,step.z,1.f)||
+            if(!h.Limit(u.x,v.x,step.x,1.f,{1,0,0})||!h.Limit(u.y,v.y,step.y,1.f,{0,1,0})||!h.Limit(u.z,v.z,step.z,1.f)||
                !h.Range(normal,p,a,b,c)||!h.Edges(ab,p,a,b,c)||!h.Edges(bc,p,a,b,c)||!h.Edges(ca,p,a,b,c))continue;
             if(Store(h,i,3,int(site))){model=mesh;tier=layer;facet=j;}
         }

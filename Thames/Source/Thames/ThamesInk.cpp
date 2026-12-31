@@ -1,5 +1,7 @@
 #include "ThamesInk.h"
 #include "ThamesHatch100.h"
+#include "ThamesQuay105.h"
+#include "ThamesEvents96.h"
 #include "ThamesReachAtlas.h"
 #include "Misc/FileHelper.h"
 #include "ThamesData.h"
@@ -55,6 +57,9 @@ void AThamesWalker::ReadInk()
             UI.Velo102=RacePaper102.Get();
         }
     }
+    if(ThamesQuay105::Read(Raw))Quay105=ThamesArtwork::Texture(Raw,ThamesQuay105::W,ThamesQuay105::H,false);
+    THAMES_EVENT96(Display,TEXT("QUAY105 ready=%d"),Quay105?1:0);
+    Raw.Reset();
     if(ThamesCut100::Typeset(Raw))
         Logotype=ThamesArtwork::Texture(Raw,ThamesCut100::Width,ThamesCut100::Height,false);
     else Logotype=ThamesArtwork::Load(TEXT("London.bgra"),2048,416);

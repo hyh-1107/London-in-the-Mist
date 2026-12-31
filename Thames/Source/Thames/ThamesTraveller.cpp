@@ -213,7 +213,7 @@ void AThamesWalker::TravellerView(float Delta,bool bThird,float Arm)
     Life.Rig.bMeasureFeet=!bInAir&&!bFlying&&!Riding()&&!RidingMetro()&&!bTour&&!bCamera&&!bWaiting&&!Resting()&&!UI.bTitle;
     Life.Rig.LookAngle=FMath::FindDeltaAngleDegrees(Facing,float(Look.Yaw));
     Life.Rig.TiltHead=FMath::Clamp(float(Look.Pitch)*.39f,-18.f,21.f);
-    if(!bThird&&!Cycling())Facing=float(Look.Yaw);
+    // Camera yaw reaches the neck; never reorient the full body for the owner view.
     const bool bVisible=!UI.bTitle&&!bWaiting&&(!bCamera&&!bTour&&!RidingMetro()&&(!bThird||Arm>(bUmbrellaOpen?90.f:46.f)));
     const float PoseSpeed=bFlying||(bInAir&&bDeck100)||bAtlas||bHelp||bStop||Resting()||UI.bTitle?0.f:LatchedSpeed;
     if(Transit198Pose(Delta,bThird,bVisible,Origin,Facing,PoseSpeed))return;

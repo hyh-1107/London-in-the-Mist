@@ -19,7 +19,7 @@ namespace City104
         uint8 Body=0;
         Item Object=Item::None;
         uint8 Rules=0;
-        int32 Address=-1, Seed=0;
+        int32 Address=-1, Seed=0, Signal105=-1;
         float Period=0,Offset=0,Face=0,Height=1,Value=0;
         FVector Aim=FVector::ZeroVector;
         int32 First=0,N=0;

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "ThamesVisual105.h"
 #include "ThamesMeadow.generated.h"
 
 class AThamesDistrict;
@@ -29,8 +30,9 @@ class THAMES_API UThamesMeadow final : public UWorldSubsystem
 {
     GENERATED_BODY()
 public:
-    void Select(bool bPhotography,bool bTrial,int32 Lighting,bool bGarden);
+    void Select(bool bPhotography,bool bTrial,int32 Lighting,bool bGarden,const FThamesVisual105::View& Fine);
     void Configure(AThamesDistrict& District) const;
+    void Current105(int32& Tree,int32& End,int32& Cast)const{Tree=TreeWind;End=Reach;Cast=int32(bShade);}
     static void RecordGraphics(UWorld* World,const FString& Folder);
 private:
     void ConfigureGust(UInstancedStaticMeshComponent* Grass) const;
@@ -45,4 +47,5 @@ private:
     bool bShade=true;
     int32 TreeWind=10700;
     int32 RangeMode=3;
+    int32 Turf105=3;
 };

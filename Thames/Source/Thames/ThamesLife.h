@@ -174,7 +174,7 @@ struct FThamesLife
         double Pitch=1.,Loop=1.,Nominal=0.,Length=0.,Width=0.,Height=0.,Start=0.;
         double Distance=0.,NextStop=0.,Speed=0.,Pause=0.,LastClock=-1.;
         // Optional local neighbourhood. Original route IDs and timing remain intact.
-        int32 DeckKey104=INDEX_NONE,Line104=INDEX_NONE,Number104=INDEX_NONE;
+        int32 DeckKey104=INDEX_NONE,Line104=INDEX_NONE,Number104=INDEX_NONE,Wait105=INDEX_NONE;
         FBox Range104=FBox(ForceInit);
         TArray<float> StreetSpeed104;
         TArray<int32> Give104;
@@ -191,7 +191,7 @@ struct FThamesLife
                 Phase104=FMath::Fmod(Distance-Start-Stamp*Nominal,Loop);
             if(Reset)Phase104=0.;
             bLive=bShowing=bWaiting=bPendingClear96=bDepart104=bWrapped104=bAwake104=false;
-            LastClock=-1.;Pause=Speed=0.;
+            Wait105=INDEX_NONE;LastClock=-1.;Pause=Speed=0.;
         }
         bool bLimited104=false,bClosed104=false,bDepart104=false,bWrapped104=false;
         bool bLive=false,bShowing=false,bWaiting=false,bPendingClear96=false;
@@ -251,6 +251,16 @@ struct FThamesLife
     bool TrafficAhead(const FVector& From,const FVector& Into);
     TArray<FTransform> Tracks;
     TArray<int32> ActiveLights;
+    struct FPool105
+    {
+        TWeakObjectPtr<class USpotLightComponent> Cone;
+        int32 Lamp=INDEX_NONE;
+        float Weight=0,Target=0,Flux=-1.f;
+    };
+    FPool105 Pools105[4];
+    double PoolClock105=-1.,PoolPick105=-1.;
+    void StepPools105(const FVector& Eye);
+    void ResetPools105();
     int32 NumFrames=0;
     float TickRate=24.f;
     TWeakObjectPtr<AThamesBindings> Host;
@@ -282,6 +292,7 @@ struct FThamesLife
     TSoftObjectPtr<class USkeletalMesh> TravellerSkin;
     TSoftObjectPtr<class USkeletalMesh> Looks99[6];
     TSoftObjectPtr<UStaticMesh> HandProp;
+    TSharedPtr<struct FThamesJunction105> Junctions105;
     TSharedPtr<struct FThamesQuarter104> Quarter104;
     TSharedPtr<struct FThamesHabitat104> Habitat104;
     TWeakPtr<struct FThamesMetro> Metro104;
@@ -325,7 +336,7 @@ struct FThamesLife
     bool PlaceLaunch(const FInstance& Item,FTransform& T) const;
     double Seconds=0,Elapsed=0,LightTime=-1,ShowersTime=-1;
     float FloatPose=0,LandPose=0;
-    int32 LastWeather=0,LastQuality=-1;
+    int32 LastWeather=0,LastQuality=-1,LastLighting105=-1,LastLamps105=-1;
     float PooledWater=-1.f,DropActivity=0.f;
     int NumLive=0,Pending=0,NumGroups=0;
     bool bFrozen=false,bReady=false;

@@ -8,6 +8,7 @@
 #include "Camera/CameraTypes.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/World.h"
@@ -39,7 +40,7 @@ struct FThamesTransit198
     TArray<FColour104> Tones;
     uint32 Applied=0;
     bool bFitted=false,bStudio=false;
-    float Shade=0.f,Soar=0.f,Descent=0.f,Clock104=0.f;
+    float Shade=0.f,Soar=0.f,Descent=0.f,Clock104=0.f,Gaze105=0.f;
     TWeakObjectPtr<UPoseableMeshComponent> Rain;
     void Appearance(const FThamesSitter102& Profile,bool Stage){
         using namespace ThamesAtelier102;
@@ -419,7 +420,12 @@ bool AThamesWalker::Transit198Pose(float Delta,bool Third,bool Visible,const FVe
     D.Ground=RidingNow?B.OriginAt(Origin):Origin;D.Facing=float(Yaw);
     D.Velocity=Speed.GetSafeNormal2D()*double(FMath::Max(0.f,Pace));
     D.LookPitch=float(FRotator::NormalizeAxis(Look.Pitch));
-    D.LookYaw=float(FMath::FindDeltaAngleDegrees(Yaw,Look.Yaw));
+    // Return to neutral on a rear orbit. The wrapped angle has no discontinuity
+    // at +/-180, and only the neck/head chain consumes this relative rotation.
+    const float Turn105=float(FRotator::NormalizeAxis(Look.Yaw-Yaw));
+    const float Sight105=FMath::Clamp(Turn105,-89.f,89.f)*(1.f-FMath::SmoothStep(111.f,179.f,FMath::Abs(Turn105)));
+    Resident.Gaze105=Reset?Sight105:FMath::Lerp(Resident.Gaze105,Sight105,1.f-FMath::Exp(-15.f*D.Delta));
+    D.LookYaw=Resident.Gaze105;
     D.Air=Life.FloatPose;D.Landing=Life.LandPose;
     D.bOnBike=RidingNow;
     auto& Rig104=Life.Rig;
@@ -501,4 +507,43 @@ bool AThamesWalker::Transit198Pose(float Delta,bool Third,bool Visible,const FVe
     ++Resident.Step;
     NoteCast104(Delta,!Third);
     return true;
+}
+
+void AThamesWalker::MotionCheck105(const FString& Label)const
+{
+    if(!bBatch||!ThamesEvents96::Active())return;
+    const auto* R=Resident198.Get();const auto* A=R?R->Skin.Get():nullptr;
+    const auto& Bike=Life.Rig.Bike;
+    double ShelfAngle=-1.,ShelfDistance=-1.,HandleDelta=-1.,Joint[2]={-1.,-1.};
+    if(A&&A->Sight&&A->Sight->NearRoot){
+        const auto Shelf=A->Sight->NearRoot->GetRelativeTransform();
+        ShelfAngle=FMath::RadiansToDegrees(Shelf.GetRotation().AngularDistance(FQuat::Identity));
+        ShelfDistance=Shelf.GetLocation().Size();
+        // The live game binds Fleet rather than the turntable's placeholder bike.
+        // Compare all visible world components, including procedural frames.
+        const auto Compare=[](const auto& Local,const auto& Street,double& Worst){
+            for(int32 K=0;K<int32(UE_ARRAY_COUNT(Local));++K){
+                auto* Near=Local[K].Get();auto* Outer=Street[K].Get();
+                if(Near&&Outer&&Near->IsVisible()&&Outer->IsVisible()){
+                    const FTransform& X=Near->GetComponentTransform();
+                    const FTransform& Y=Outer->GetComponentTransform();
+                    Worst=FMath::Max(Worst,FVector::Dist(X.GetLocation(),Y.GetLocation())+
+                        FMath::RadiansToDegrees(X.GetRotation().AngularDistance(Y.GetRotation())));
+                }
+            }
+        };
+        Compare(R->Fleet.Local.Parts,R->Fleet.Street.Parts,HandleDelta);
+        Compare(R->Fleet.Local.Build99,R->Fleet.Street.Build99,HandleDelta);
+        if(A->Jacket){
+            const auto& P=A->Jacket->GetComponentSpaceTransforms();
+            if(P.Num()==123)for(int32 I=0;I<2;++I){
+                const int32 S=20+I*53;
+                const auto Upper=(P[S+4].GetLocation()-P[S].GetLocation()).GetSafeNormal();
+                const auto Lower=(P[S+9].GetLocation()-P[S+4].GetLocation()).GetSafeNormal();
+                Joint[I]=FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Upper|Lower,-1.,1.)));
+            }
+        }
+    }
+    THAMES_EVENT96(Display,TEXT("MOTION105 photo=%s profile=%d actor=%d first=%d flying=%d body=%.3f neck=%.3f yaw=%.3f pitch=%.3f heading=%.3f grade=%.3f wheel=%.3f fov=%.3f tilt=%.4f offset=%.4f copy=%.4f l=%.2f r=%.2f"),
+        *Label,R?R->Index:-1,int(R&&R->bActive),int(R&&R->bEye),int(bFlying),double(AvatarYaw),double(R?R->Gaze105:0.f),double(Look.Yaw),double(Look.Pitch),double(Bike.Heading),double(Bike.Grade),double(Bike.Nose),double(Fov),ShelfAngle,ShelfDistance,HandleDelta,Joint[0],Joint[1]);
 }

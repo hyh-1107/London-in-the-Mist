@@ -50,6 +50,10 @@ static void Move104(Run& R,double Dt,double Stamp,FThamesLife& World)
     const bool Reset=R.LastClock<0.||Stamp<R.LastClock-.01||Stamp-R.LastClock>Dt+.84;
     if(Reset){
         Seek104(R,Stamp);
+        if(World.Junctions105){
+            World.Junctions105->Start(R,Stamp);
+            R.Ahead104=R.Distance;R.Body=Pose(R,R.Distance,Stamp);
+        }
         R.LastClock=Stamp;
         if(Parked104(R,World)){R.bDepart104=true;++World.StartDefers104;}
         return;
@@ -85,6 +89,7 @@ static void Move104(Run& R,double Dt,double Stamp,FThamesLife& World)
     if(R.Gate104<0.&&R.Ahead104<R.Distance+2.){
         double First=R.Distance+2560.;int32 Decision=-1;
         for(int32 I=0;I<R.Give104.Num();++I){
+            if(World.Junctions105&&R.Rule104[I]==1)continue;
             double Next=double(R.Give104[I])*R.Pitch;
             if(R.bClosed104)Next+=FMath::CeilToDouble((R.Distance-Next)/R.Loop)*R.Loop;
             if(Next-R.Distance<1460.||Next>=First)continue;
@@ -93,8 +98,7 @@ static void Move104(Run& R,double Dt,double Stamp,FThamesLife& World)
         if(Decision>=0){
             const bool Sign=R.Rule104[Decision]==1;
             const FVector At=Sample(R,First);
-            // Intersections use a common two-phase wall-clock plan; the
-            // original signal posts themselves do not have an exposed API.
+            // Old archives with no signal table retain their fallback only.
             const double Clock=FMath::Fmod(Stamp+FMath::Abs(FMath::RoundToDouble(At.X/5300.)*7.+FMath::RoundToDouble(At.Y/5300.)*3.),25.);
             bool Cross=FMath::Abs(R.Body.GetUnitAxis(EAxis::Y).X)>.71;
             if(Sign?((Clock<11.45)==Cross||Clock>23.7):(((Decision+R.Number104)&1)==0)){
@@ -104,6 +108,7 @@ static void Move104(Run& R,double Dt,double Stamp,FThamesLife& World)
         }else R.Ahead104=R.Distance+505.;
     }
     if(R.Gate104>=R.Distance)Room=FMath::Min(Room,R.Gate104-R.Distance);
+    if(World.Junctions105)Room=FMath::Min(Room,World.Junctions105->Allow(R,Stamp));
     const bool Waiting=R.bWaiting;R.bWaiting=false;
     if(!R.bPendingClear96){
         const FVector Front=R.Body.GetUnitAxis(EAxis::Y);

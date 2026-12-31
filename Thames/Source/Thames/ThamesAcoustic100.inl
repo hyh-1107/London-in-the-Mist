@@ -110,6 +110,7 @@ struct FAcoustic100
     {
         using namespace ThamesAudio;
         if(!Pawn)return;
+        Mix.Riding.volume=Pawn->Options.CycleVolume105*.01f;
         using ERun=FThamesMetro::ERun;
         using EStep=FThamesMetro::EStep;
         const bool Rail=Trip&&Trip->Active();
@@ -194,7 +195,7 @@ struct FAcoustic100
             const float Exposure=Outside*Shelter;
             if(!Rail)Level(4,Drops*Exposure*1.017f,.0f,1.f,Inside?.117f:Cover?.411f:1.f);
             Surface=Level100(4);Veil=Exposure;
-            const bool StopVoices=Rail||Cut;
+            const bool StopVoices=Rail||Cut||Life.ClosedRoad96!=0;
             struct FMan
             {
                 FVector P;float D,X,Power,Motion;int32 Who;

@@ -1,7 +1,7 @@
 // Sweeps one swept volume per motion frame, not one physics actor per prop.
 // Starts in overlap may reverse. The scalar clamps forward travel, it cannot
 // authorise a gate, disarm a door, disable floor tests or reposition a rider.
-int32 AThamesWalker::LaneContact104(const FVector& At,const FVector& Axis,const FVector& Move,double Grade,bool Fit,double& Fraction)const
+int32 AThamesWalker::LaneContact104(const FVector& At,const FVector& Axis,const FVector& Move,double Grade,bool Fit,double& Fraction,FVector* OutNormal)const
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(Thames_CycleStreetContact);
     Fraction=1.;
@@ -55,6 +55,11 @@ int32 AThamesWalker::LaneContact104(const FVector& At,const FVector& Axis,const 
         }
     }
     const double Reach=Move.Size2D()+170.;
+    if(Life.Junctions105)for(int32 K:Life.Junctions105->NearPoles){
+        const auto& Post=Life.Junctions105->Posts[K];
+        if(FVector::DistSquared2D(At,Post.At)>FMath::Square(Reach+Post.Radius()))continue;
+        Hit.Person(AsPoint100(Post.At),Post.Radius(),Post.Height,-10000-K,3);
+    }
     for(const auto& Person:Life.Bodies104){
         if(FVector::DistSquared2D(At,Person.Sole)>FMath::Square(Reach+Person.Radius))continue;
         Hit.Person(AsPoint100(Person.Sole),Person.Radius,Person.Height,Person.Key);
@@ -78,6 +83,7 @@ int32 AThamesWalker::LaneContact104(const FVector& At,const FVector& Axis,const 
             float(R.Length),float(R.Width),float(R.Height),I);
     }
     if(Hit.kind==0)return 0;
+    if(OutNormal)*OutNormal=FVector(Hit.outward.x,Hit.outward.y,0.).GetSafeNormal2D();
     Fraction=FMath::Clamp(double(Hit.limit)-.13/FMath::Max(1.,Move.Size2D()),0.,1.);
     if(bBatch&&Life.bRange104){
         FVector Mark=FVector::ZeroVector;
@@ -86,6 +92,9 @@ int32 AThamesWalker::LaneContact104(const FVector& At,const FVector& Axis,const 
             const auto& Target104=Life.Runs95[Hit.key];
             Mark=Target104.Body.GetLocation();Radius=Target104.Width;Length=Target104.Length;
             Bearing=Target104.Body.GetUnitAxis(EAxis::Y).Rotation().Yaw;
+        }else if(Hit.kind==3&&Hit.key<=-10000&&Life.Junctions105&&Life.Junctions105->Posts.IsValidIndex(-10000-Hit.key)){
+            const auto& Post=Life.Junctions105->Posts[-10000-Hit.key];
+            Mark=Post.At;Radius=Length=Post.Radius();
         }else if(Hit.kind==1){
             for(const auto& Target104:Life.Bodies104)if(Target104.Key==Hit.key){
                 Mark=Target104.Sole;Radius=Length=Target104.Radius;break;

@@ -1,6 +1,7 @@
 // Local street services. The old metropolitan replay bank remains off. Only the selected
 // vehicle bodies, rolling axles, animated coats and roosts own soft mesh references.
 #include "ThamesLife.h"
+#include "ThamesJunction105.h"
 #include "ThamesDistrict.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -100,12 +101,14 @@ static void Advance(Run& R,double Dt,double Stamp,FThamesLife& World)
     {
         const auto Gate=Depart104(R,Stamp);
         R.Distance=Gate.Distance;R.NextStop=Gate.NextStop;R.Speed=Gate.Speed;R.Pause=Gate.Pause;
+        if(World.Junctions105)World.Junctions105->Start(R,Stamp);
         R.Body=Pose(R,R.Distance,Stamp);
     }
     R.LastClock=Stamp;
     if(First||Dt<=0.)return;
     if(R.Pause>0.){R.Pause=FMath::Max(0.,R.Pause-Dt);return;}
     double Room=R.Stop>=0?R.NextStop-R.Distance:1.e8;
+    if(World.Junctions105)Room=FMath::Min(Room,World.Junctions105->Allow(R,Stamp));
     R.bWaiting=false;
     if(R.Tag==1&&!R.bPendingClear96)
     {
@@ -268,7 +271,7 @@ bool FThamesLife::OpenStreet95(const TSharedPtr<FJsonObject>& Data,const TMap<FS
             R.Loop+=Gap;R.Course.Add(FVector3f(P));
         }
         if((R.Tag!=1&&R.Tag!=3)||R.Start>R.Loop||R.Nominal<22.||R.Stop>=R.Course.Num())return false;
-        R.Pitch=R.Loop/R.Course.Num();
+        R.Pitch=R.Loop/R.Course.Num();R.Number104=Runs95.Num()-1;
         for(const auto& K:Row->GetArrayField(TEXT("kit")))
         {
             const auto& Bits=K->AsArray();if(Bits.Num()!=9)return false;

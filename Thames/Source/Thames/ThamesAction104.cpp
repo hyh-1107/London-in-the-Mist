@@ -1,5 +1,6 @@
 #include "ThamesCivic104.h"
 #include "ThamesLife.h"
+#include "ThamesJunction105.h"
 #include "ThamesMetro.h"
 #include "ThamesEvents96.h"
 namespace City104::Motion104
@@ -66,6 +67,14 @@ void FThamesQuarter104::Sample(const City104::FCall& C,City104::FPlay& V,const F
     V.Face=C.Face;V.Aim=C.Aim;V.Origin=FVector(Knots[C.First].At);
     V.Thing=C.Object;
     V.Sit=(C.Rules&Seated)?1.:0.;
+    if(C.Signal105>=0&&Life.Junctions105){
+        double X=0.,Speed=0.,Turn=0.;bool Returning=false;
+        if(!Life.Junctions105->Walk(C.Signal105,Life.Seconds,C.Length,C.Seed,X,Speed,Returning,Turn)){V.bShow=false;return;}
+        Walk(C,X,V,Returning);
+        V.Face+=Turn;V.Velocity=Speed;
+        if(Life.Settings->Weather==5&&(C.Seed&3)!=1)V.Thing=Item::Umbrella;
+        return;
+    }
     auto WalkLeg=[&](double From,double End,bool Reverse){
         const double A=(T-From)/(End-From);
         const double Fwd=Travel(A);

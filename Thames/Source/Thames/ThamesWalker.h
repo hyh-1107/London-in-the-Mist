@@ -66,6 +66,7 @@ private:
     FThamesOptions Options;
     FThamesLife Life;
     TSharedPtr<struct FThamesTransit198> Resident198;
+    void MotionCheck105(const FString& Label)const;
     bool Transit198Pose(float Delta,bool Third,bool Visible,const FVector& Origin,float Facing,float Pace);
     void Transit198Camera(FMinimalViewInfo& Out) const;
     void Transit198Release();
@@ -83,6 +84,7 @@ private:
     UPROPERTY(Transient) TObjectPtr<class UTexture2D> InkMasks;
     UPROPERTY(Transient) TObjectPtr<class UTexture2D> RacePaper102;
     UPROPERTY(Transient) TObjectPtr<class UTexture2D> Logotype;
+    UPROPERTY(Transient) TObjectPtr<class UTexture2D> Quay105;
     UPROPERTY(Transient) TObjectPtr<class UTexture2D> SkyPlates;
     UPROPERTY(Transient) TObjectPtr<class UTexture2D> GuidePictures;
     ThamesUI::FPage UI;
@@ -132,6 +134,8 @@ private:
     FRotator Look=FRotator::ZeroRotator,LastGoodView=FRotator::ZeroRotator;
     FVector2D LensShift=FVector2D::ZeroVector;
     float EyeHeight=168.2f,Fov=76,AvatarYaw=0,CurrentEye=0,StepPhase=0;
+    double StrideYaw105=0.;
+    int32 StrideKeys105=0;
     float FollowArm=328.f,GoalFov=76;
     ThamesStay96::FState Stay96;
     FThamesFolio102 Folio102;
@@ -360,7 +364,8 @@ private:
     void PedalInput(float Delta,bool Push,bool Brake,double Side,bool Fast,bool Slow,bool Pan);
     // contact 1 local person, 2 live street vehicle, 3 placed geometry. Fraction is
     // the continuous collision time, never a request to move the player.
-    int32 LaneContact104(const FVector& At,const FVector& Axis,const FVector& Move,double Grade,bool Fit,double& Fraction) const;
+    int32 LaneContact104(const FVector& At,const FVector& Axis,const FVector& Move,double Grade,bool Fit,double& Fraction,FVector* OutNormal=nullptr) const;
+    bool Deflect105(const FVector& Motion,const FVector& Wall,int32 Kind,bool Shield,bool Air);
     void CycleMotion(float Delta);
     void Notify(const FString& Message,float Seconds=2.6f);
     bool Ray(const FVector& A,const FVector& B,FHitResult& Hit) const;

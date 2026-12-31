@@ -212,38 +212,28 @@ bool UOptic198::FrameRider104(const FOpticInput198& Input,FOpticView198& Out,dou
     Out.Rotation=Input.WorldRotation;Out.Rotation.Roll=0.;
     Out.FOV=FMath::Clamp(Input.FOV,62.f,115.f);
     const double Ratio=FMath::Clamp(double(Input.Aspect),1.25,3.);
-    // The foreground uses UE's near depth range and a consistent vertical framing
-    // when the horizontal back buffer changes. Camera displacement never feeds locomotion.
-    // The high wheel reaches the skyline when framed by the same bar as a road bike.
-    // Reproject hands and cycle together in the owner layer; the world FOV,
-    // head movement, reflected mesh, collision and rider IK stay exactly as before.
-    // Release the offset for a deliberate look down at the crank or a shoulder check.
-    const double ScanAngle104=FMath::Abs(FMath::FindDeltaAngleDegrees(Heading.Rotation().Yaw,Out.Rotation.Yaw));
-    const double Sight104=FMath::Clamp(HighFront,0.,1.)*Ease(Ride,.08,.96)
-        *(1.-Ease(-Out.Rotation.Pitch,9.,60.))*(1.-Ease(ScanAngle104,25.,89.));
-    const double VF=FMath::Lerp(61.8+Run*.84,57.84+4.71*Down,Ride)+.19*(Out.FOV-92.)+22.8*Sight104;
+    // A single optical axis once seated. The rider and the whole bicycle
+    // stay in the same metric frame. The near clip layer protects hands
+    // and coat edges but never rotates or magnifies a wheel to fill the HUD.
+    const double VF=61.8+Run*.84+.19*(Out.FOV-92.);
     const double HF=2.*FMath::RadiansToDegrees(FMath::Atan(Ratio*FMath::Tan(.5*FMath::DegreesToRadians(VF))));
-    Out.LayerFOV=float(FMath::Clamp(HF,68.,126.));
     const double Swap=Ease(A.Current[21],330.,360.)*(1.-Ease(A.Current[21],362.,404.));
-    Out.LayerFOV=FMath::Lerp(Out.LayerFOV,Out.FOV,float(Swap));
-    Out.LayerScale=float(FMath::Lerp(.646,.54,Ride)+.112*Down);
+    const double InSeat105=Ease(Ride,.0,.78);
+    const double Tall105=FMath::Clamp(HighFront,0.,1.);
+    Out.LayerFOV=FMath::Lerp(float(FMath::Clamp(HF,68.,126.)),Out.FOV,float(FMath::Max(Swap,InSeat105)));
+    Out.LayerScale=float(FMath::Lerp(.646+.112*Down,.70,InSeat105));
     // Position the proxy eye in front of the garment and let it follow the rider's
     // shoulders as they move past the saddle. This has no effect on world movement.
     const double Rise=FMath::Clamp((Thorax.Y-2.)/19.,0.,1.);
     const double NearMount=Ease(A.Current[21],415.,498.)*(1.-Ease(A.Current[21],1080.,1174.));
     const double Over=FMath::Max(Ride,NearMount);
     const double Reach=FMath::Clamp((Thorax.Y+1.)*.918,0.,23.);
-    const double Clavicle=FMath::Lerp(12.8,11.7,Female);
     const double ShoeClear=A.bFinch?(A.CastNumber==2?27.:22.):(A.CastNumber==1?33.:26.);
-    const double Scan=Ease(FMath::Abs(FMath::FindDeltaAngleDegrees(Heading.Rotation().Yaw,Out.Rotation.Yaw)),21.,59.)*Ride*(1.-.75*Down);
-    // Follow the measured outer edge of each high collar at all lean angles.
-    // A topcoat, looped scarf and raised storm hood have very different profiles.
     const double Edge[2][4]={{4.22,8.45,6.27,4.37},{4.15,2.31,7.22,3.47}};
     const double Band=Edge[A.bFinch?1:0][A.CastNumber-1]*(1.-Down);
     const double StrollEye=9.4+1.12*Run+ShoeClear*Down+FloatMove.Y+.48*Band;
-    const double RacingEye=Clavicle+Reach+3.*Rise+Down*(17.3+2.7*Rise)+Band;
-    const double VY=3.4*Scan-3.1*Rise*Ride*(1.-Down)+FMath::Lerp(StrollEye,RacingEye,Over);
-    const double VZ=6.5*Scan+.265*Band*Over+FMath::Lerp(H-1.61*Run+FloatMove.Z,151.45-4.02*Female+Rise*4.5+Size199.InSeat(),Ride);
+    const double VY=FMath::Lerp(StrollEye,14.+Reach+3.*Rise,Over);
+    const double VZ=FMath::Lerp(H-1.61*Run+FloatMove.Z,RidingH,Over);
     const double VX=FMath::Lerp(FloatMove.X,.76*Thorax.X+.24*Skull.X,Transit*Over);
     const double Gaze=FMath::Clamp((-Out.Rotation.Pitch-4.)/85.,0.,1.);
     const double Leading=(1.-Ease(Gaze,.0,.32))*(15.65*FMath::Max(0.,Moving-Run)+8.72*Female*Run);
@@ -251,25 +241,20 @@ bool UOptic198::FrameRider104(const FOpticInput198& Input,FOpticView198& Out,dou
     // Keep a little motion in the lower corners while preserving a full look down.
     const double Compact=FMath::SmoothStep(.04,.98,Run)*(1.-Ease(-Out.Rotation.Pitch,12.,61.))*(1.-Over);
     const double FootLift=(27.8*Moving+5.34*Run+Leading-Compact*(4.74+2.27*Female))*(1.-Gaze)*(1.-.26*Down);
-    // Project the same bar clamp instead of estimating rider pitch from cadence.
-    // On a level view it sits at 80% of image height even out of the saddle.
-    const FVector Grip=A.MotionDriver&&A.MotionDriver->Live()?A.MotionDriver->BarCentre():FVector(0.,42.65,103.1);
-    const double StemLine=FMath::RadiansToDegrees(FMath::Atan2(VZ-Grip.Z,Grip.Y-(VY-Down*(17.3+2.7*Rise))));
-    const double Framing104=FMath::Tan(.5*FMath::DegreesToRadians(VF));
-    const double Canvas104=Sight104>0.?FMath::Min(Framing104,FMath::Tan(FMath::DegreesToRadians(63.))/Ratio):Framing104;
-    const double BarDrop=FMath::RadiansToDegrees(FMath::Atan((.605+.225*Sight104)*Canvas104));
-    const double Looking=FMath::Clamp(-Out.Rotation.Pitch/88.,0.,1.);
-    const double RideLift=FMath::Lerp(StemLine-BarDrop,4.86-Rise*.83,Looking);
     const double ReachUp=Ease(A.Current[21],382.,444.)*(1.-Ease(A.Current[21],1130.,1210.));
     const double WalkingLift=FMath::Lerp(FootLift,16.7*(1.-.92*Gaze),ReachUp);
-    Out.PitchLift=float(FMath::Lerp(WalkingLift,RideLift,Ride));
-    FVector Centre(VX,VY,VZ+.29*Landing);
-    const FQuat Lift(FVector::ForwardVector,FMath::DegreesToRadians(double(Out.PitchLift)));
-    const FQuat Flat=FRotator(0.,Heading.Rotation().Yaw-90.,0.).Quaternion();
-    const FQuat DampTilt=FQuat::Slerp(Q,Flat,.74*Ride).GetNormalized();
-    const FQuat Accented=(Q.Inverse()*DampTilt*Lift).GetNormalized();
-    const FVector EyeRel=RootFrame.InverseTransformPosition(Out.Eye);
-    NearRoot->SetRelativeTransform(FTransform(Accented,EyeRel-Accented.RotateVector(Centre)));
+    Out.PitchLift=float(WalkingLift*(1.-InSeat105));
+    const FVector Centre(VX,VY,VZ+.29*Landing);
+    const FQuat Accented(FVector::ForwardVector,FMath::DegreesToRadians(double(Out.PitchLift)));
+    // All look angles share the same eye on the same chassis. Put it just
+    // ahead of the collar; only the saddle fit, terrain and body motion move it.
+    const double Collar105=(A.bFinch&&(A.CastNumber==2||A.CastNumber==3))?4.5:0.;
+    const double ForwardEye=35.5+5.8*Rise+Tall105*2.+Collar105;
+    const FVector Seat=Base+Heading*(ForwardEye+.28*FloatMove.Y-Grade*.74)+
+        Left*(FloatMove.X*.36)+FVector(0.,0.,RidingH+.42*FloatMove.Z+Input.HeightCm+Landing+3.*Tall105);
+    Out.Eye=FMath::Lerp(Out.Eye,Seat,InSeat105);
+    const FVector Offset=RootFrame.InverseTransformPosition(Out.Eye)-Accented.RotateVector(Centre);
+    NearRoot->SetRelativeTransform(FTransform(Accented,Offset*(1.-InSeat105)));
     ChangeVisibility(true);UpdateLocalRig(A);
     return !(Out.Eye.ContainsNaN()||Accented.ContainsNaN());
 }

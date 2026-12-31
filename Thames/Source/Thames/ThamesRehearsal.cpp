@@ -381,6 +381,7 @@ void AThamesWalker::Rehearse(float Delta)
             if(FParse::Param(FCommandLine::Get(),TEXT("THCycleCheck")))
             {
                 const auto& B=Life.Rig.Bike;
+                MotionCheck105(V[2]);
                 const auto Gauge=LondonRide::Gauge99(B.Drive.gear,B.Speed*.01,B.Drive.cadence,B.bPedal,bInAir,B.Drive.GearScale99());
                 THAMES_EVENT96(Display,TEXT("R99 photo=%s bike=%d air=%d stage=%d speed=%.2f actual=%.2f gear=%d reserve=%.4f rpm=%.2f lamps=%d signal=%d fov=%.2f ways=%u shift=%.2f turbo=%.3f wing=%d"),
                     *V[2],int(Cycling()),int(bInAir),int(Ride96.Phase),B.Speed*.036,LatchedSpeed*.036,B.Drive.gear,B.Drive.reserve,Gauge.rpm,Gauge.n,Gauge.shift,Fov,Ride96.Fx.Ways,B.Drive.manualLeft,Ride96.Fx.Nitro,int(Ride96.Fx.Soaring));

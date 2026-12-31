@@ -12,8 +12,8 @@ static bool Available104(const FThamesLife& Life,const Run& R)
 {
     if(!Life.Settings->Shows95(R.Tag))return false;
     if(R.Tag!=1)return true;
-    if(Life.Settings->bIsolateCars)return false;
-    return !Life.ClosedRoad96||(!R.bLimited104&&Life.ClosedRoad96!=3&&Life.ClosedRoad96!=(R.Stop>=0?1:2));
+    // No road vehicles on any race. River services retain their own timetable.
+    return !Life.ClosedRoad96&&!Life.Settings->bIsolateCars;
 }
 }
 void FThamesLife::BuildCatchment104()

@@ -62,7 +62,7 @@ void AThamesWalker::SampleInterface(APlayerController* PC)
         else if(!bAtlas){
             if(UI.bTitle&&!bHelp&&UI.Hover>=ThamesUI::Play&&UI.Hover<=ThamesUI::Exit)UI.Focus=UI.Hover;
             if(bHelp&&!UI.bPage100&&!UI.bKeys)UI.PauseChoice100=UI.Hover;
-            if(bHelp&&UI.bPage100&&(UI.Hover>ThamesUI::MenuBack100||UI.Hover==ThamesUI::ToggleMini||UI.Hover==ThamesUI::Motion100))UI.Row100=UI.Hover;
+            if(bHelp&&UI.bPage100&&UI.Hover!=ThamesUI::DetailTab105&&(UI.Hover>ThamesUI::MenuBack100||UI.Hover==ThamesUI::ToggleMini||UI.Hover==ThamesUI::Motion100))UI.Row100=UI.Hover;
         }
     }
     LastMouse=UI.Pointer;
@@ -70,8 +70,10 @@ void AThamesWalker::SampleInterface(APlayerController* PC)
 
 void AThamesWalker::Setting100(int Page)
 {
-    UI.Phase100=FMath::Clamp(Page,0,2);UI.bKeys=false;UI.bPage100=true;
-    UI.Row100=Page==0?int(ThamesUI::MenuSky)+Options.Weather-1:Page==1?int(ThamesUI::Setup):int(ThamesUI::Setup)+8;
+    if(Page==2&&(!UI.bPage100||UI.Phase100!=2))Options.Remember105();
+    UI.Phase100=FMath::Clamp(Page,0,3);UI.bKeys=false;UI.bPage100=true;
+    UI.Row100=Page==0?int(ThamesUI::MenuSky)+Options.Weather-1:Page==1?int(ThamesUI::Setup):
+        Page==2?int(ThamesUI::Quick105)+Options.Visual105().Tier:int(ThamesUI::Setup)+8;
     UI.Begin();
 }
 void AThamesWalker::Back100(APlayerController* PC)
@@ -120,14 +122,51 @@ FKey AThamesWalker::MenuInput(APlayerController* PC)
         }
         else if(UI.bPage100)
         {
-            if(Code>=WeatherTab100&&Code<=StreetTab100){Setting100(Code-WeatherTab100);return FKey();}
-            if(Key(EKeys::Tab)||Step)
-            {
-                Setting100((UI.Phase100+3+(Step?Step:1))%3);return FKey();
+            if(Code==WeatherTab100||Code==GraphicsTab100||Code==DetailTab105||Code==StreetTab100){
+                Setting100(Code==DetailTab105?2:Code==StreetTab100?3:Code-WeatherTab100);return FKey();
+            }
+            if(Key(EKeys::Tab)||(Step&&UI.Phase100!=2)){
+                const int32 Direction=Key(EKeys::Tab)?
+                    ((PC->IsInputKeyDown(EKeys::LeftShift)||PC->IsInputKeyDown(EKeys::RightShift))?-1:1):Step;
+                Setting100((UI.Phase100+4+Direction)%4);return FKey();
+            }
+            if(UI.Phase100==2){
+                using Kit=FThamesVisual105;
+                auto Current=Options.Visual105();
+                const int32 Limit=Layer105+8*int(Kit::N);
+                const int32 Focus=UI.Row100;
+                const int Row=Focus>=Layer105&&Focus<Limit?(Focus-Layer105)/8:-1;
+                if(Shift){
+                    const int R=(Row+1+Shift+Kit::N+1)%(Kit::N+1)-1;
+                    UI.Row100=R<0?Quick105+Current.Tier:Layer105+8*R+Current[R];
+                    return FKey();
+                }
+                if(Key(EKeys::BackSpace)||Code==Undo105||(Choose&&Focus==Undo105)){
+                    Options.Restore105();UI.Row100=Quick105+Options.Visual105().Tier;
+                    RefreshSettings(PC);return FKey();
+                }
+                if(Step||Choose){
+                    const int32 Count=Row<0?4:Kit::Limit(Row)+1;
+                    const int32 First=Row<0?int(Quick105):int(Layer105)+8*Row;
+                    const int32 Now=Row<0?Current.Tier:Current[Row];
+                    // Enter follows a pointed label. On the current value it steps once.
+                    Code=Choose&&Focus>=First&&Focus<First+Count&&Focus!=First+Now?
+                        Focus:First+(Now+Count+(Step?Step:1))%Count;
+                }
+                if((Code>=Quick105&&Code<Quick105+4)||(Code>=Layer105&&Code<Limit)){
+                    const int Index=Code<Layer105?-1:(Code-Layer105)/8;
+                    const int Selection=Index<0?Code-Quick105:(Code-Layer105)%8;
+                    UI.Row100=Code;
+                    if(Index<0?Current.Match()!=Selection:Current[Index]!=Selection){
+                        Options.SetVisual105(Index,Selection);
+                        RefreshSettings(PC);
+                    }
+                    return FKey();
+                }
             }
             if(Shift){
                 TArray<int32,TInlineAllocator<28>> Rows;
-                for(const FZone& Z:UI.Hot)if(Z.Action>MenuBack100||Z.Action==Motion100||Z.Action==ToggleMini)Rows.AddUnique(Z.Action);
+                for(const FZone& Z:UI.Hot)if((Z.Action>MenuBack100&&Z.Action!=DetailTab105)||Z.Action==Motion100||Z.Action==ToggleMini)Rows.AddUnique(Z.Action);
                 if(Rows.Num())UI.Row100=Rows[(FMath::Max(0,Rows.Find(UI.Row100))+Shift+Rows.Num())%Rows.Num()];
             }
             if(Choose)Code=UI.Row100;
@@ -160,6 +199,10 @@ FKey AThamesWalker::MenuInput(APlayerController* PC)
             Options.Activity95^=1<<(Code-ThamesUI::Street95);
             Options.Write();
             return FKey();
+        }
+        if(Code==Quieter105||Code==Louder105){
+            Options.CycleVolume105=FMath::Clamp(Options.CycleVolume105+(Code==Louder105?10:-10),0,100);
+            Options.Write();return FKey();
         }
         if(Code==ThamesUI::NarrowLens||Key(EKeys::Comma))return EKeys::Comma;
         if(Code==ThamesUI::WidenLens||Key(EKeys::Period))return EKeys::Period;

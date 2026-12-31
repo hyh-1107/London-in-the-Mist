@@ -13,7 +13,7 @@
 #include "Brushes/SlateDynamicImageBrush.h"
 #include "Styling/CoreStyle.h"
 #include "ThamesHatch100.h"
-#include "ThamesBend100.h"
+#include "ThamesQuay105.h"
 namespace ThamesDeparture100
 {
     struct FInspection
@@ -30,11 +30,15 @@ namespace ThamesDeparture100
         SLATE_BEGIN_ARGS(SFirstCrossing){} SLATE_END_ARGS()
         void Construct(const FArguments&)
         {
-            Started=FPlatformTime::Seconds();
+
             TArray<uint8> Raw;
             if(ThamesCut100::Typeset(Raw))
                 Brand=FSlateDynamicImageBrush::CreateWithImageData(FName(TEXT("Thames.Departure100")),
                     FVector2f(ThamesCut100::Width,ThamesCut100::Height),Raw);
+            Raw.Reset();
+            if(ThamesQuay105::Read(Raw))
+                Scene=FSlateDynamicImageBrush::CreateWithImageData(FName(TEXT("Thames.Quay105")),
+                    FVector2f(ThamesQuay105::W,ThamesQuay105::H),Raw);
             Paper=FCoreStyle::Get().GetBrush("WhiteBrush");
             Inspect=FParse::Param(FCommandLine::Get(),TEXT("SurveyTest"))&&FParse::Param(FCommandLine::Get(),TEXT("THCold100"))
                     &&FParse::Param(FCommandLine::Get(),TEXT("THProfileQA96"));
@@ -43,7 +47,7 @@ namespace ThamesDeparture100
         virtual int32 OnPaint(const FPaintArgs&,const FGeometry& G,const FSlateRect&,FSlateWindowElementList& Out,
                               int32 Z,const FWidgetStyle&,bool)const override
         {
-            using namespace ThamesBend100;
+            using namespace ThamesQuay105;
             const FVector2f Size=G.GetLocalSize();
             if(Size.X<64||Size.Y<64)return Z;
             const float Scale=FMath::Min(Size.X/1600.f,Size.Y/1000.f);
@@ -52,41 +56,29 @@ namespace ThamesDeparture100
                 return G.ToPaintGeometry(FVector2f(Width,Height)*Scale,FSlateLayoutTransform(O+FVector2f(X,Y)*Scale));
             };
             auto Ink=[](int R,int Green,int B){return FLinearColor::FromSRGBColor(FColor(R,Green,B));};
-            const auto Cream=Ink(252,246,231),Mint=Ink(113,176,170),Honey=Ink(255,204,88);
-            FSlateDrawElement::MakeBox(Out,Z,G.ToPaintGeometry(),Paper,ESlateDrawEffect::None,Ink(9,26,39));
+            const auto Cream=Ink(255,248,233),Honey=Ink(244,199,140);
+            FSlateDrawElement::MakeBox(Out,Z,G.ToPaintGeometry(),Paper,ESlateDrawEffect::None,Ink(26,23,21));
+            if(Scene){
+                const float Zoom=FMath::Max(Size.X/1600.f,Size.Y/1000.f)/Scale;
+                FSlateDrawElement::MakeBox(Out,Z,Region((1.f-Zoom)*800.f,(1.f-Zoom)*500.f,1600.f*Zoom,1000.f*Zoom),
+                    Scene.Get(),ESlateDrawEffect::None,FLinearColor::White);
+            }
             auto Label=[&](float X,float Y,float Pt,const TCHAR* Text,FLinearColor Hue){
                 const auto Font=FCoreStyle::GetDefaultFontStyle("Regular",FMath::Max(9,FMath::RoundToInt(Pt*Scale)));
                 FSlateDrawElement::MakeText(Out,Z+4,Region(X,Y,790,78),FString(Text),Font,ESlateDrawEffect::None,Hue);
             };
-            auto Project=[&](FXY A) {
-                return O+FVector2f(280.f+1040.f*(A.E*C+A.N*S-X0)/W,310.f+1040.f*(A.E*S-A.N*C+Y0)/W)*Scale;
+            auto Stroke=[&](FVector2f A,FVector2f B,float Width,uint32 Hue){
+                const auto Tint=Ink((Hue>>16)&255,(Hue>>8)&255,Hue&255);
+                FSlateDrawElement::MakeLines(Out,Z+1,G.ToPaintGeometry(),TArray<FVector2f>{O+A*Scale,O+B*Scale},
+                    ESlateDrawEffect::None,Tint,true,Width*Scale);
             };
-            auto Bank=[&](const auto& Path){
-                TArray<FVector2f> Points;Points.Reserve(UE_ARRAY_COUNT(Path));
-                for(auto A:Path)Points.Add(Project(A));
-                FSlateDrawElement::MakeLines(Out,Z+1,G.ToPaintGeometry(),MoveTemp(Points),ESlateDrawEffect::None,Mint,true,1.6f*Scale);
-            };
-            Bank(Bank0);Bank(Bank1);
-            const double Clock=FPlatformTime::Seconds()-Started;
-            for(int J=0;J<int(UE_ARRAY_COUNT(Crossings));J++)
-            {
-                const FVector2f A=Project(Crossings[J].A),B=Project(Crossings[J].B);
-                const FVector2f U=(B-A).GetSafeNormal(),N(-U.Y,U.X);
-                const auto Tone=FMath::Lerp(Cream,Honey,float(.5+.5*FMath::Cos(Clock*2.75-J*1.257)));
-                auto Stroke=[&](FVector2f D,FVector2f E){
-                    FSlateDrawElement::MakeLines(Out,Z+2,G.ToPaintGeometry(),TArray<FVector2f>{D,E},ESlateDrawEffect::None,Tone,true,1.25f*Scale);
-                };
-                const FVector2f L=A-U*4.f*Scale,R=B+U*4.f*Scale;
-                for(float K:{-1.f,1.f})Stroke(L+N*(K*1.38f*Scale),R+N*(K*1.38f*Scale));
-                for(const auto& P:{L,R})Stroke(P-N*(3.1f*Scale),P+N*(3.1f*Scale));
-            }
-            if(Brand)FSlateDrawElement::MakeBox(Out,Z+3,Region(283,316,428.736f,96.096f),Brand.Get(),ESlateDrawEffect::None,Cream);
-            else Label(283,316,64,TEXT("雾岸伦敦"),Cream);
-            Label(287,435,12,TEXT("L O N D O N    I N    T H E    M I S T"),Honey);
-            FSlateDrawElement::MakeBox(Out,Z+3,Region(52,896,1496,1.2),Paper,ESlateDrawEffect::None,Ink(66,98,108));
-            FSlateDrawElement::MakeBox(Out,Z+3,Region(53,930,10,10),Paper,ESlateDrawEffect::None,Honey);
-            Label(78,920,14,TEXT("正在准备城市"),Cream);
-            Label(1340,923,10,TEXT("© OpenStreetMap contributors"),Mint);
+            if(Brand)FSlateDrawElement::MakeBox(Out,Z+3,Region(L,TitleY,464.f*Mark,104.f*Mark),Brand.Get(),ESlateDrawEffect::None,Cream);
+            else Label(L,TitleY,64,TEXT("雾岸伦敦"),Cream);
+            Stroke({L+6,NoteY},{L+56,NoteY},1.75f,Brass);
+            Label(L+73,NoteY-12,14,TEXT("L O N D O N    I N    T H E    M I S T"),Honey);
+            Dial(L+20,Base,FPlatformTime::Seconds(),Stroke);
+            Label(L+58,Base-16,17,TEXT("正在准备城市"),Cream);
+            Label(1202,Base-12,12,TEXT("W E S T M I N S T E R    /    L O N D O N"),Honey);
             if(Inspect&&++Capture().Pass==4&&Out.GetRenderWindow())
             {
                 auto& Image=Capture();
@@ -97,8 +89,8 @@ namespace ThamesDeparture100
         }
     private:
         const FSlateBrush* Paper=nullptr;
-        TSharedPtr<FSlateDynamicImageBrush> Brand;
-        double Started=0.;
+        TSharedPtr<FSlateDynamicImageBrush> Brand,Scene;
+
         bool Inspect=false;
     };
     static FDelayedAutoRegisterHelper AtLaunch(EDelayedRegisterRunPhase::ObjectSystemReady,[](){

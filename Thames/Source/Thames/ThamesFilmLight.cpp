@@ -50,8 +50,8 @@ void FThamesLife::FirstLight(const FVector& Camera)
     Response.B*=1.f-.109f*W;
     // Wet stone and soffits are doubly darkened by the ambient map and actual GI.
     // Fade local fill in survey metres and always restore the full original parameters at zero.
-    const bool Overcast=SkyNumber==1 || SkyNumber==6;
-    const float ExposureStops=Blue?.094f:Overcast?.359f:.212f;
+    const bool Overcast=SkyNumber==1;
+    const float ExposureStops=SkyNumber==6?.104f:Blue?.094f:Overcast?.315f:.202f;
     Pigment.B*=1.f-G*(Blue?.077f:Settings->Quality?.158f:.105f);
     Response.B*=1.f-G*(Blue?.046f:.113f);
     Response.G*=FMath::Exp2(-ExposureStops*.72f*G);
@@ -65,5 +65,5 @@ void FThamesLife::FirstLight(const FVector& Camera)
     if(Sky.IsValid())Sky->SetScalarParameterValue(TEXT("GreenOvercast"),G);
     MPC->SetVectorParameterValue(TEXT("Pigment"),Pigment);
     MPC->SetVectorParameterValue(TEXT("Response"),Response);
-    if(Dome.IsValid())Dome->GetLightComponent()->SetIntensity(FirstDome*(1.f+.096f*W+G*(Blue?.034f:Overcast?.235f:.139f)));
+    if(Dome.IsValid())Dome->GetLightComponent()->SetIntensity(FirstDome*(1.f+.084f*W+G*(Blue?.034f:Overcast?.174f:SkyNumber==6?.034f:.11f)));
 }

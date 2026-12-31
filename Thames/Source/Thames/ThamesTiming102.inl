@@ -40,7 +40,7 @@
         Shade(D,X,T,611,201,.79f);
         Arrow(D,X-111,T+7.,44,Rejoin,Sun);
         Cap(D,FMath::Abs(Rejoin)>111.?TEXT("掉头，回到计时点"):TEXT("返回赛道"),X+14,T+7.,23.,Porcelain,1,true);
-        Cap(D,TEXT("Esc    返回上一个计时点    +3 秒"),X,T+50.,15,Smoke,1);
+        Cap(D,TEXT("N  →  R    返回上一个计时点    +3 秒"),X,T+50.,15,Smoke,1);
     }else if(Info.bTurn||Finish){
         const double M=Finish?ToGo:FMath::Max(0.,Info.Turn*.01);
         const auto Color=Finish?Sun:M<8.?Sun:Porcelain;
@@ -82,7 +82,7 @@
     if(Ready){
         Shade(D,X,D.Y-86.,787.,208.,.71f);
         Cap(D,R.Title,X,D.Y-114.,22.,Sun,1,true);
-        Cap(D,TEXT("W   起步计时        Shift   冲刺        Esc   暂停"),X,D.Y-72.,18.,Porcelain,1,true);
+        Cap(D,TEXT("W  起步     Shift  冲刺     N  暂停     Esc  退出比赛"),X,D.Y-72.,18.,Porcelain,1,true);
     }
     // Equipment, cooldowns and the reserve pocket share the cycling readout.
     if(!Ready){

@@ -18,6 +18,13 @@
 #include "Kismet/KismetSystemLibrary.h"
 
 static const TCHAR* SettingsKey=TEXT("Thames.Traveller");
+// Keys remain independent of UI order. Read only valid overrides from the player profile.
+static constexpr const TCHAR* Layers105[]={
+    TEXT("Indirect105"),TEXT("Reflection105"),TEXT("SunShadow105"),TEXT("LocalLights105"),
+    TEXT("GroundShade105"),TEXT("VolumeFog105"),TEXT("Foliage105"),TEXT("GrassRange105"),
+    TEXT("TurfShadow105"),TEXT("Geometry105"),TEXT("Surfaces105"),TEXT("Halation105"),TEXT("Sharpen105")
+};
+static_assert(UE_ARRAY_COUNT(Layers105)==FThamesVisual105::N);
 FString FThamesOptions::ResolveName() const
 {
     if(!bUsingDLSS)return TEXT("TSR");
@@ -35,7 +42,7 @@ void FThamesOptions::Number(const TCHAR* Name,float Value)
 int32 FThamesOptions::DisplayCap() const
 {
     if(Cap>=0)return Cap;
-    if(Quality!=0)return 0; // No pacing override on the photography profile.
+    if(Quality!=0&&!Tune105.Use105)return 0; // Preserve old photography pacing.
     const bool ShortOutput=Resolution==1||Resolution==2;
     const bool Fast=WalkStyle==2&&Upscale==1&&Lumen<=0;
     const bool HighCost=Lumen>0||WalkStyle==0||Upscale>=2;
@@ -97,7 +104,14 @@ void FThamesOptions::Read()
         GConfig->GetInt(SettingsKey,TEXT("Quality"),Quality,GGameUserSettingsIni);
         GConfig->GetInt(SettingsKey,TEXT("GlobalIllumination"),Lumen,GGameUserSettingsIni);
         GConfig->GetInt(SettingsKey,TEXT("WalkStyle"),WalkStyle,GGameUserSettingsIni);
+        GConfig->GetBool(SettingsKey,TEXT("Advanced105"),Tune105.Use105,GGameUserSettingsIni);
+        for(int32 J=0;J<FThamesVisual105::N;++J){
+            int32 Setting=-1;
+            GConfig->GetInt(SettingsKey,Layers105[J],Setting,GGameUserSettingsIni);
+            Tune105.SetStored(J,Setting);
+        }
         GConfig->GetInt(SettingsKey,TEXT("Audio"),Audio,GGameUserSettingsIni);
+        GConfig->GetInt(SettingsKey,TEXT("CycleVolume105"),CycleVolume105,GGameUserSettingsIni);
         GConfig->GetInt(SettingsKey,TEXT("Upscale"),Upscale,GGameUserSettingsIni);
         GConfig->GetInt(SettingsKey,TEXT("Output"),Resolution,GGameUserSettingsIni);
         GConfig->GetBool(SettingsKey,TEXT("FrameGeneration"),bFrameGen,GGameUserSettingsIni);
@@ -136,6 +150,7 @@ void FThamesOptions::Read()
     FParse::Value(Args,TEXT("THQuality="),Quality);
     FParse::Value(Args,TEXT("THAA="),Upscale);
     FParse::Value(Args,TEXT("THAudio="),Audio);Audio=FMath::Clamp(Audio,0,2);
+    CycleVolume105=FMath::Clamp(CycleVolume105,0,100);
     FParse::Value(Args,TEXT("THRes="),Resolution);
     FParse::Value(Args,TEXT("THSky="),Weather);
     FParse::Value(Args,TEXT("THStreet95="),Activity95);
@@ -170,9 +185,13 @@ void FThamesOptions::Write() const
     GConfig->SetInt(SettingsKey,TEXT("Quality"),Quality,GGameUserSettingsIni);
     GConfig->SetInt(SettingsKey,TEXT("GlobalIllumination"),Lumen,GGameUserSettingsIni);
     GConfig->SetInt(SettingsKey,TEXT("WalkStyle"),WalkStyle,GGameUserSettingsIni);
+    GConfig->SetBool(SettingsKey,TEXT("Advanced105"),Tune105.Use105,GGameUserSettingsIni);
+    for(int32 J=0;J<FThamesVisual105::N;++J)
+        GConfig->SetInt(SettingsKey,Layers105[J],Tune105.Stored[J],GGameUserSettingsIni);
     GConfig->SetInt(SettingsKey,TEXT("Upscale"),Upscale,GGameUserSettingsIni);
     GConfig->SetInt(SettingsKey,TEXT("Output"),Resolution,GGameUserSettingsIni);
     GConfig->SetInt(SettingsKey,TEXT("Audio"),Audio,GGameUserSettingsIni);
+    GConfig->SetInt(SettingsKey,TEXT("CycleVolume105"),CycleVolume105,GGameUserSettingsIni);
     GConfig->SetInt(SettingsKey,TEXT("StreetActivity95"),Activity95,GGameUserSettingsIni);
     GConfig->SetInt(SettingsKey,TEXT("Weather"),BeforeTitle?BeforeTitle:Weather,GGameUserSettingsIni);
     GConfig->SetBool(SettingsKey,TEXT("FrameGeneration"),bFrameGen,GGameUserSettingsIni);
@@ -202,7 +221,10 @@ void FThamesOptions::Apply(APlayerController* PC,bool Resize)
     bReflexCapable=UStreamlineLibraryReflex::IsReflexSupported();
     const bool Photo=Quality==1;
     const bool Balanced=!Photo&&WalkStyle>=1;
-    const bool Fast=!Photo&&WalkStyle==2;
+    using P105=FThamesVisual105;
+    const auto Fine=Visual105();
+    const int Sun105=Fine[P105::Sun],Lamp105=Fine[P105::Lamps],Bounce105=Fine[P105::Bounce];
+    const int Return105=Fine[P105::Glass],Ground105=Fine[P105::Contact],Tex105=Fine[P105::Texture];
     const FString WalkLevel=PC->GetWorld()->GetMapName();
     const bool CityWalk=FPlatformProperties::RequiresCookedData()&&!Photo&&
         (WalkLevel==TEXT("GreenStrand")||WalkLevel==TEXT("GreenReach")||WalkLevel==TEXT("GreenQuays")||WalkLevel==TEXT("InnerGreenQuays")||WalkLevel==TEXT("FinalGreenQuays")||WalkLevel==TEXT("LanesGreenQuays")||WalkLevel==TEXT("SignalsGreenQuays")||WalkLevel==TEXT("PavedGreenQuays")||WalkLevel==TEXT("ClearGreenQuays")||WalkLevel==TEXT("VegaGreenQuays")||WalkLevel==TEXT("CanopyVegaGreenQuays")||WalkLevel==TEXT("Willow91MilesVegaGreenQuays")||WalkLevel==TEXT("Arcade92MilesVegaGreenQuays")||WalkLevel==TEXT("Gullwing93MilesVegaGreenQuays")||WalkLevel==TEXT("Window94MilesVegaGreenQuays")||WalkLevel==TEXT("Street95MilesVegaGreenQuays")||WalkLevel==TEXT("Landing96MilesVegaGreenQuays")||WalkLevel==TEXT("Borough97MilesVegaGreenQuays")||WalkLevel==TEXT("Confluence98MilesVegaGreenQuays")||WalkLevel==TEXT("Confluence98BMilesVegaGreenQuays")||WalkLevel==TEXT("Margins99EMilesVegaGreenQuays")||WalkLevel==TEXT("Dials101MilesVegaGreenQuays")||(WalkLevel.StartsWith(TEXT("Borough103"))&&WalkLevel.EndsWith(TEXT("MilesVegaGreenQuays")))||WalkLevel==TEXT("Crown102RMilesVegaGreenQuays")||WalkLevel==TEXT("Dials101BMilesVegaGreenQuays")||WalkLevel==TEXT("Estuary86MilesVegaGreenQuays")||WalkLevel==TEXT("Gull86MilesVegaGreenQuays")||WalkLevel==TEXT("Wyvil86MilesVegaGreenQuays")||WalkLevel==TEXT("Common86MilesVegaGreenQuays")||WalkLevel==TEXT("Passage86MilesVegaGreenQuays")||WalkLevel==TEXT("Grove86MilesVegaGreenQuays")||WalkLevel==TEXT("Bondway86MilesVegaGreenQuays")||WalkLevel==TEXT("Via86MilesVegaGreenQuays")||WalkLevel==TEXT("Station86MilesVegaGreenQuays")||WalkLevel==TEXT("Baker86MilesVegaGreenQuays")||WalkLevel==TEXT("VaultMilesVegaGreenQuays")||WalkLevel==TEXT("ScreenMilesVegaGreenQuays")||WalkLevel==TEXT("TypeMilesVegaGreenQuays")||WalkLevel==TEXT("BrassMilesVegaGreenQuays")||WalkLevel==TEXT("ParadeMilesVegaGreenQuays")||WalkLevel==TEXT("BladeMilesVegaGreenQuays")||WalkLevel==TEXT("ArcadeMilesVegaGreenQuays")||WalkLevel==TEXT("CourtMilesVegaGreenQuays")||WalkLevel==TEXT("SouthMilesVegaGreenQuays")||WalkLevel==TEXT("MilesVegaGreenQuays"));
@@ -213,9 +235,9 @@ void FThamesOptions::Apply(APlayerController* PC,bool Resize)
     // Keep fine-only lighting budgets, grass casts, wind range, shadow detail and photo intact.
     const bool FastVisibility=CityWalk&&Balanced&&!LegacyPages&&!FParse::Param(FCommandLine::Get(),TEXT("TH81Visibility"));
     const bool StableVisibility=UseGardenFix||FastVisibility;
-    if(auto* Meadow=PC->GetWorld()->GetSubsystem<UThamesMeadow>())Meadow->Select(Photo,bTest,WalkStyle,StableVisibility);
-    const bool EnableGI=Lumen<0?Photo:Lumen>0;
-    const bool Reflect=Lumen<0?Photo:Lumen>1;
+    if(auto* Meadow=PC->GetWorld()->GetSubsystem<UThamesMeadow>())Meadow->Select(Photo,bTest,WalkStyle,StableVisibility,Fine);
+    const bool EnableGI=Bounce105>0;
+    const bool Reflect=Return105>=2;
     const bool Generated=bFGCapable&&bFrameGen&&DisplayPhase==0;
     // Native frames are paced by UE. With DLSS-G 2X the integrated Reflex
     // limiter already accepts a presented-frame target. Never double it.
@@ -226,24 +248,24 @@ void FThamesOptions::Apply(APlayerController* PC,bool Resize)
     Number(TEXT("r.MotionBlurQuality"),0);
     Number(TEXT("r.DepthOfFieldQuality"),Photo?2:0);
     Number(TEXT("r.SceneColorFringeQuality"),0);
-    Number(TEXT("r.MaxAnisotropy"),16);
-    Number(TEXT("r.Streaming.PoolSize"),Photo?1856:1536);
+    Number(TEXT("r.MaxAnisotropy"),Fine.Filter());
+    Number(TEXT("r.Streaming.PoolSize"),Fine.MiB());
     Number(TEXT("r.Streaming.LimitPoolSizeToVRAM"),1);
-    Number(TEXT("r.Streaming.FramesForFullUpdate"),Photo?4:6);
-    Number(TEXT("r.Streaming.Boost"),Photo?1.3f:1.f);
+    Number(TEXT("r.Streaming.FramesForFullUpdate"),Tex105==3?4:6);
+    Number(TEXT("r.Streaming.Boost"),Tex105==3?1.3f:Tex105==0?.86f:1.f);
     Number(TEXT("r.Streaming.MaxTempMemoryAllowed"),96);
     Number(TEXT("r.Streaming.MipBias"),0);
     Number(TEXT("r.ViewDistanceScale"),1.f);
-    Number(TEXT("r.Nanite.MaxPixelsPerEdge"),Photo?.68f:1.16f);
+    Number(TEXT("r.Nanite.MaxPixelsPerEdge"),Fine.Edge());
     Number(TEXT("r.LODDistanceScale"),1.f);
-    Number(TEXT("r.ShadowQuality"),Photo?5:4);
-    Number(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"),Photo?-1.f:Fast?1.26f:Balanced?.95f:.52f);
-    Number(TEXT("r.Shadow.Virtual.ResolutionLodBiasLocal"),Photo?0.f:Balanced?1.63f:1.25f);
-    Number(TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"),Photo?6:Balanced?1:2);
-    Number(TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayDirectional"),Photo?6:Balanced?2:3);
-    Number(TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayLocal"),Balanced?2:8);
-    Number(TEXT("r.Shadow.Virtual.SMRT.RayCountLocal"),Photo?4:1);
-    Number(TEXT("r.Shadow.Virtual.MaxPhysicalPages"),Photo?2304:1472);
+    Number(TEXT("r.ShadowQuality"),Sun105==3?5:4);
+    Number(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"),Fine.Bias());
+    Number(TEXT("r.Shadow.Virtual.ResolutionLodBiasLocal"),Lamp105==3?0.f:Lamp105<2?1.63f:1.25f);
+    Number(TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"),Sun105==3?6:Sun105<2?1:2);
+    Number(TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayDirectional"),Sun105==3?6:Sun105<2?2:3);
+    Number(TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayLocal"),Lamp105<2?2:8);
+    Number(TEXT("r.Shadow.Virtual.SMRT.RayCountLocal"),Lamp105==3?4:1);
+    Number(TEXT("r.Shadow.Virtual.MaxPhysicalPages"),Sun105==3||Lamp105==3?2304:1472);
     // GreenStrand's detailed walk casts individual blades. Keep all detail pages, wind
     // and casts, but do not submit non-Nanite geometry to coarse-only fog pages.
     // Always restore the original policy when switching to photography or another preset.
@@ -276,16 +298,16 @@ void FThamesOptions::Apply(APlayerController* PC,bool Resize)
     Number(TEXT("r.ReflectionMethod"),Reflect?1:2);
     Number(TEXT("r.Lumen.DiffuseIndirect.Allow"),EnableGI?1:0);
     Number(TEXT("r.Lumen.Reflections.Allow"),Reflect?1:0);
-    Number(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"),Photo?16:32);
-    Number(TEXT("r.Lumen.Reflections.DownsampleFactor"),Photo?1:2);
-    Number(TEXT("r.Lumen.Reflections.MaxRoughnessToTrace"),Photo?.415f:.276f);
-    Number(TEXT("r.Lumen.TranslucencyReflections.FrontLayer.Enable"),Photo?1:0);
+    Number(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"),Bounce105==3?16:32);
+    Number(TEXT("r.Lumen.Reflections.DownsampleFactor"),Return105==3?1:2);
+    Number(TEXT("r.Lumen.Reflections.MaxRoughnessToTrace"),Return105==3?.415f:.276f);
+    Number(TEXT("r.Lumen.TranslucencyReflections.FrontLayer.Enable"),Return105==3?1:0);
     // The full-resolution probe cache is for photography. Keep the user-selected
     // GI and reflection methods, giving interactive views the UE High budgets.
-    const bool bEconomy=EnableGI&&Balanced;
+    const bool bEconomy=Bounce105==1;
     // GreenStrand already uses global distance fields. Keep the tracing
     // settings, screen probe count, filters and reflection reconstruction taps.
-    const bool bWalkGI=EnableGI&&UseGardenFix&&!FParse::Param(FCommandLine::Get(),TEXT("TH77GI"));
+    const bool bWalkGI=Bounce105==2&&(UseGardenFix||Tune105.Use105||Tune105.Stored[P105::Bounce]>=0)&&!FParse::Param(FCommandLine::Get(),TEXT("TH77GI"));
     if(FPlatformProperties::RequiresCookedData())
     {
         // UE's opaque rough reflection path only, starting at roughness .2.
@@ -301,23 +323,23 @@ void FThamesOptions::Apply(APlayerController* PC,bool Resize)
     Number(TEXT("r.Lumen.ScreenProbeGather.RadianceCache.ProbeResolution"),(bEconomy||bWalkGI)?16:32);
     Number(TEXT("r.Lumen.ScreenProbeGather.RadianceCache.NumProbesToTraceBudget"),bEconomy?100:150);
     Number(TEXT("r.Lumen.ScreenProbeGather.SpatialFilterNumPasses"),bEconomy?2:3);
-    Number(TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.DownsampleFactor"),(bEconomy||bWalkGI)?2:1);
-    Number(TEXT("r.Lumen.Reflections.MaxRoughnessToTraceForFoliage"),bEconomy?.06f:.4f);
-    Number(TEXT("r.Lumen.Reflections.ScreenSpaceReconstruction.NumSamples"),bEconomy?3:5);
-    Number(TEXT("r.AOQuality"),Balanced?1:2);
-    // The contact between trunks, shop fronts and the street depends on sky occlusion.
-    // Leave it in the fast preset, too. Lumen supplies its own occlusion.
+    Number(TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.DownsampleFactor"),Ground105<3?2:1);
+    Number(TEXT("r.Lumen.Reflections.MaxRoughnessToTraceForFoliage"),(bEconomy&&Return105!=3)?.06f:.4f);
+    Number(TEXT("r.Lumen.Reflections.ScreenSpaceReconstruction.NumSamples"),(bEconomy&&Return105!=3)?3:5);
+    Number(TEXT("r.AOQuality"),Ground105<2?1:2);
     Number(TEXT("r.DistanceFieldAO"),EnableGI?0:1);
-    Number(TEXT("r.AmbientOcclusionLevels"),Photo?3:Balanced?1:2);
-    Number(TEXT("r.SSR.HalfResSceneColor"),Balanced?1:0);
-    Number(TEXT("r.SSR.Quality"),Photo?4:Fast?2:3);
+    Number(TEXT("r.AmbientOcclusionLevels"),Ground105==3?3:Ground105<2?1:2);
+    const bool PrevSSR=Tune105.Stored[P105::Glass]<0&&!Tune105.Use105;
+    Number(TEXT("r.SSR.HalfResSceneColor"),PrevSSR?int(Balanced):int(Return105==0));
+    Number(TEXT("r.SSR.Quality"),PrevSSR?(Photo?4:Fine.Tier==0?2:3):Return105==3?4:Return105?3:2);
     Number(TEXT("r.SSR.Temporal"),1);
-    Number(TEXT("r.VolumetricFog"),1);
-    Number(TEXT("r.VolumetricFog.GridPixelSize"),Photo?8:Fast?24:Balanced?20:16);
-    Number(TEXT("r.VolumetricFog.GridSizeZ"),Photo?96:Fast?48:Balanced?56:64);
-    Number(TEXT("r.BloomQuality"),Photo?5:3);
+    Number(TEXT("r.VolumetricFog"),Fine[P105::Mist]?1:0);
+    Number(TEXT("r.VolumetricFog.GridPixelSize"),Fine.Pixel());
+    Number(TEXT("r.VolumetricFog.GridSizeZ"),Fine.Layers());
+    const int Bloom105=Fine[P105::Glow];
+    Number(TEXT("r.BloomQuality"),Bloom105==4?5:Bloom105);
     Number(TEXT("r.Tonemapper.Quality"),5);
-    Number(TEXT("r.Tonemapper.Sharpen"),Photo?.23f:.35f);
+    Number(TEXT("r.Tonemapper.Sharpen"),Fine.Detail());
     if(bTest)ThamesProbes::Graphics(&FThamesOptions::Number);
     UDLSSMode Mode=Upscale==1?UDLSSMode::Balanced:Upscale==3?UDLSSMode::DLAA:UDLSSMode::Quality;
     bUsingDLSS=bDLSSCapable && Upscale!=2;
@@ -348,6 +370,23 @@ void FThamesOptions::Apply(APlayerController* PC,bool Resize)
     THAMES_EVENT96(Display,TEXT("THAMES_PROFILE quality=%d sky=%d output=%d,%d AA=%s fraction=%.5f availableDLSS=%d enabled=%d requestedFG=%d supportedFG=%d mode=%d reflex=%d GI=%d reflections=%d"),
            Quality,Weather,Output.X,Output.Y,*ResolveName(),Screen,bDLSSCapable,bDLSSCapable&&UDLSSLibrary::IsDLSSEnabled(),bFrameGen,bFGCapable,
            bFGCapable?int(UStreamlineLibraryDLSSG::GetDLSSGMode()):0,bReflexCapable?int(UStreamlineLibraryReflex::GetReflexMode()):0,EnableGI,Reflect);
+    if(bTest&&FParse::Param(FCommandLine::Get(),TEXT("THSettings105"))){
+        auto Read105=[](const TCHAR* Key)->double{
+            if(auto* V=IConsoleManager::Get().FindConsoleVariable(Key))return V->GetFloat();
+            return -111.;
+        };
+        int32 Tree105=-1,Turf105=-1,Cast105=-1;
+        if(auto* Meadow=PC->GetWorld()->GetSubsystem<UThamesMeadow>())Meadow->Current105(Tree105,Turf105,Cast105);
+        FString Entries;
+        for(int X:Fine.Steps)Entries.AppendChar(TCHAR('0'+X));
+        THAMES_EVENT96(Display,TEXT("DETAIL105 mode=%d seed=%d mix=%s key=%d sun=%.2f lamp=%.2f vol=%.0f grid=%.0f gi=%.0f bounce=%.0f glass=%.0f refl=%.0f model=%.2f tex=%.0f pool=%.0f blade=%d tree=%d turf=%d glow=%.0f edge=%.3f width=%d height=%d aa=%d gen=%d cap=%d"),
+            Fine.Match(),Fine.Tier,*Entries,Lumen,Read105(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional")),
+            Read105(TEXT("r.Shadow.Virtual.ResolutionLodBiasLocal")),Read105(TEXT("r.VolumetricFog")),Read105(TEXT("r.VolumetricFog.GridPixelSize")),
+            Read105(TEXT("r.DynamicGlobalIlluminationMethod")),Read105(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor")),
+            Read105(TEXT("r.ReflectionMethod")),Read105(TEXT("r.Lumen.Reflections.DownsampleFactor")),Read105(TEXT("r.Nanite.MaxPixelsPerEdge")),
+            Read105(TEXT("r.MaxAnisotropy")),Read105(TEXT("r.Streaming.PoolSize")),Cast105,Tree105,Turf105,
+            Read105(TEXT("r.BloomQuality")),Read105(TEXT("r.Tonemapper.Sharpen")),Output.X,Output.Y,Upscale,int(bUsingFG),Cap);
+    }
     bApplied=true;
 }
 void FThamesOptions::Recheck(APlayerController* PC)

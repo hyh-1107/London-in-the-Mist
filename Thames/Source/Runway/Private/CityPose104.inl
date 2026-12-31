@@ -42,6 +42,30 @@ static void Reach(FBody& B,int S,bool Arm,FVector Aim,FVector Pole,double W,FQua
     const auto Hand=FQuat::Slerp(FQuat::Identity,TurnEnd,W).GetNormalized();
     for(int k=K;k<=End;k++)Path198::Displace(B[k],C,Hand,Tip);
 }
+// Solve a gliding arm as two directions, not a wrist target of fixed length.
+// A fixed target folded taller characters and the independent wrist turn broke
+// the line of the forearm. Both links and the hand now keep their rest lengths.
+static void Glide105(FBody& B,int Side,double Weight,double Travel,double Drop,double Climb,double T)
+{
+    const int H=20+Side*53,E=H+4,W=E+5;
+    const double X=Side?-1.:1.;
+    const double Wind=.032*FMath::Sin(1.68*T+X*.9);
+    const double Lift=FMath::Clamp(Climb,-1.,1.);
+    const double Spread=FMath::Clamp(.41+.32*Travel+.47*Drop+.09*Lift+Wind,.26,.98);
+    const double Sweep=.19+.34*Travel-.07*Drop-.035*X*FMath::Sin(1.31*T);
+    const FVector Arm(X*Spread,-Sweep,-.90+.40*Travel+.72*Drop+.075*Lift);
+    const FVector Fore(X*(Spread-.074),-Sweep+.36+.09*Drop,-.95+.34*Travel+.87*Drop+.05*Lift);
+    const FVector S0=B[H].GetLocation(),El=B[E].GetLocation(),Hand=B[W].GetLocation();
+    const FVector U=El-S0,V=Hand-El;
+    if(U.SizeSquared()<1.||V.SizeSquared()<1.)return;
+    const FQuat Upper=FQuat::Slerp(FQuat::Identity,FQuat::FindBetweenNormals(U.GetSafeNormal(),Arm.GetSafeNormal()),Weight).GetNormalized();
+    const FQuat Lower=FQuat::Slerp(FQuat::Identity,FQuat::FindBetweenNormals(V.GetSafeNormal(),Fore.GetSafeNormal()),Weight).GetNormalized();
+    const FVector NewEl=S0+Upper.RotateVector(U);
+    const FQuat Joint=FQuat::Slerp(Upper,Lower,.50).GetNormalized();
+    Path198::Spin(B,H,E-1,S0,Upper);
+    for(int k=E;k<=W+17;k++)
+        Path198::Displace(B[k],El,k==E+1?Joint:Lower,NewEl);
+}
 static void Project(FPoseContext& Out,const FCityCue104& C)
 {
     FBody B;if(!Floor183::FK(Out,B))return;
@@ -78,10 +102,12 @@ static void Project(FPoseContext& Out,const FCityCue104& C)
             for(int k=66;k<=69;++k)B[k+i].AddToTranslation(FVector(.5*X,3.6,4.2)*Sit);
         }
         if(Air+Jump>.0001){
-            const FVector Shoulder=At(20+i);
             const double Weight=FMath::Min(1.,Air+Jump);
-            const FVector Wing(X*(41.+6.*Fall-9.*Drive),-7.-22.*Drive+X*Jump*9.,-27.+21.*Fall+6.*C.Rise+4.*Jump);
-            Hand(Shoulder+Wing,FVector(.14*X,-1.,-.51),Weight,Pitch(.48*X)*Bank(-.7*X));
+            if(Jump>.0001){
+                const FVector Wing(X*41.,-7.+X*Jump*9.,-27.+4.*Jump);
+                Hand(At(20+i)+Wing,FVector(.14*X,-1.,-.51),Jump,Pitch(.48*X)*Bank(-.7*X));
+            }
+            if(Air>.0001)Glide105(B,s,Air,Drive,Fall,C.Rise,T);
             const FVector Hip=At(47+i);
             Reach(B,s,false,Hip+FVector(5.6*X,-11.-28.*Drive+X*(7.+4.*Jump),-71.+8.*X-3.5*Drive),
                 FVector(.08*X,.95,-.13),Weight,Pitch(-.33-.27*Drive));

@@ -222,9 +222,12 @@ void AThamesWalker::StopCircuit96(bool Note)
     RemoveRaceKit98();
     Ride96.ClearPack();
     Ride96.Phase=EPhase::Free;
+    Ride96.PauseSpeed99=FVector::ZeroVector;Ride96.PauseAction99=0;
+    Ride96.Fx=FExtras98{};
+    Ride96.Shelter=0.;Ride96.Cue102={};
     if(!Ride96.Eligible)Ride96.Refresh(Ephemeral96());
     Life.ClosedRoad96=0;
-    if(Note)Notify(TEXT("已结束计时    ·    N  选择赛道"),2.f);
+    if(Note)Notify(Cycling()?TEXT("已回到自由骑行    ·    N  选择赛道"):TEXT("已退出比赛    ·    N  选择赛道"),2.f);
 }
 void AThamesWalker::StepCircuit96(double Dt)
 {

@@ -13,7 +13,7 @@
             const auto N=C.PauseAction99;
             Cap(D,N==1?TEXT("回到上一个计时点？"):N==2?TEXT("重新发车？"):TEXT("退出本场比赛？"),A,T+258,30,Porcelain,0,true);
             Cap(D,N==1?TEXT("加时 3 秒。转为练习，不计个人纪录。"):TEXT("本场成绩不会保存。"),A,T+310,18,Smoke);
-            Ribbon(D,A,T+404,TEXT("Esc"),TEXT("取消"),false,D.Hot(Hit::ClosePage));
+            Ribbon(D,A,T+404,TEXT("N"),TEXT("取消"),false,D.Hot(Hit::ClosePage));
             Ribbon(D,A+228,T+404,TEXT("Enter"),TEXT("确认"),true);
             D.Hit(Hit::ClosePage,A-10,T+371,202,66);
             D.Hit(Hit::ConfirmPage,A+210,T+371,242,66);
@@ -26,10 +26,10 @@
                 Cap(D,Key,A+500,Row,19,Over?Sun:Smoke,2,true,0,Able?1.f:.48f);
                 if(Able)D.Hit(Id,A-26,Row-30,544,60);
             };
-            Option(0,Hit::ClosePage,TEXT("Esc"),TEXT("继续骑行"));
+            Option(0,Hit::ClosePage,TEXT("N"),TEXT("继续骑行"));
             Option(1,Hit::RetryGate,TEXT("R"),TEXT("返回计时点"),C.Phase==EPhase::Run);
             Option(2,Hit::RestartRide,TEXT("Z"),TEXT("重开本场"));
-            Option(3,Hit::LeaveRide,TEXT("X"),TEXT("退出比赛"));
+            Option(3,Hit::LeaveRide,TEXT("Esc"),TEXT("退出比赛"));
             Rule(D,A,T+493,503.);
             Cap(D,TEXT("R    切换路线       X    使用道具       S    制动"),A,T+540,17);
             Cap(D,TEXT("空格    起跳       Z    抬轮       Q / E    换挡"),A,T+582,17,Smoke);

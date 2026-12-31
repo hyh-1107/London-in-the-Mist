@@ -1,40 +1,39 @@
 # 雾岸伦敦 · London in the Mist
 
-**City 104　城市生活**　·　Windows x64　·　单人探索　·　简体中文
+**City 105　街灯与光影**　·　Windows x64　·　单人探索　·　简体中文
 
-从金禧步行桥走下河岸，沿滑铁卢桥方向看看亮灯的橱窗。人行道上有人等车，店里有人挑货。想认出对岸的建筑，拿出手机对准它，翻一翻现实中的照片。天色暗下来，可以骑车过桥，或者搭一班地铁回去。
+[下载 City 105](https://github.com/hyh-1107/London-in-the-Mist/releases/tag/city-105)　·　[按键与操作](docs/City105/Guide.txt)　·　[更新记录](docs/City105/README.md)　·　[校验文件](docs/City105/SHA256SUMS-city105.txt)
 
-**[下载 Windows 试玩版](https://github.com/hyh-1107/London-in-the-Mist/releases)**　·　[按键与安装](docs/City104/Guide.txt)　·　[文件校验](docs/City104/SHA256SUMS-city104.txt)　·　[更新说明](docs/City104/README.md)
+从西敏寺出发，迎着清晨的薄雾向河边走。等车流停下，穿过路口，在桥上回头看看议会大厦。把天气切到蓝调时刻或夜雨，沿岸的街灯会一盏盏亮起。喜欢骑行的话，按 **B** 上车，按 **N** 选条路线，和其他车手一起出发。
 
-## 下载后怎么打开
+## 下载安装
 
-1. 在发行页找到 **City 104**，下载 `London-in-the-Mist-City104-Win64.zip.001` 到 `.005` 五个分卷。共 **9.00 GB**。GitHub 自动附加的 Source code 只含源文件。
-2. 把五卷放在同一文件夹，保留原名。用 [7-Zip](https://www.7-zip.org/) 打开 `.001`，一次解压到可写目录。游戏本体解压约 **11.51 GB**，建议下载前预留 24 GB。
-3. 双击最外层的 **雾岸伦敦.exe**。第一次启动会在游戏旁创建独立的 `Player` 文件夹。更新时请解压到新目录，保留自己原来的存档。
+1. 在上方发行页的 **Assets** 下载以 `London-in-the-Mist-City105-Win64.7z` 开头的 **.001 至 .004 全部四卷**，共 7.43 GB。将它们保存在同一个文件夹，保留原名。GitHub 自动附带的 Source code 只提供源文件。
+2. 用 [7-Zip](https://www.7-zip.org/) 打开 **.001**，一次解压至可写目录。完整解压约 10.62 GB。若好友直接发来一个完整的 `.7z`，只需解压该文件。需要核对和合并分卷时可选用[合并脚本](scripts/Join-City105.ps1)。
+3. 启动最外层的 **雾岸伦敦.exe**。首次运行会在同级创建 `Player` 文件夹。请在新文件夹中安装更新，保留自己的旧存档。
 
-收到好友发来的完整 `.zip` 可以直接解压。需要用 Windows 自带工具时，先用[合并脚本](scripts/Join-City104.ps1)把五卷合成一个 ZIP。合并期间需额外 9.00 GB 空间。无需安装虚幻编辑器。
+需要 Windows 10 或 11 x64、支持 DirectX 12 的显卡和相应的驱动。建议预留 23 GB 下载和解压。若先用脚本合并，需额外 7.43 GB。遇到缺少 VC 运行库的提示可运行 `Support\VC_redist.x64.exe`。
 
-## 这一版可以做什么
+## 进入伦敦
 
-| 玩法 | 入门 |
+| 想做的事 | 操作 |
 | --- | --- |
-| 城区漫游 | 用 **M** 找路，**E** 进店或互动，**V** 切换人称。**Esc** 里可以更改天气与画质。 |
-| 选择角色 | 在八种造型中挑一个，再调脸型。第一人称向下能看到身体，骑车时能看到车把和脚踏动作。 |
-| 骑行与飞行 | **B** 在室外上下自行车，**Q / E** 换挡，**Shift** 加速。用 **Tab** 切换骑行或飞行镜头，**F** 起飞或下落。 |
-| 随身手机 | **O** 打开，**7** 识景，识别成功后用 **Enter** 看实景、**I** 看出处。相机支持定时和多焦段，手机里也有三个小游戏。 |
+| 看沿街风景 | **WASD** 移动，**Shift** 奔跑。按住前进可转头看两旁，重新按方向键或按住右键沿视线走。**V** 切换人称。 |
+| 规划路线 | **M** 打开城市地图，**E** 互动或进店，地铁内 **Tab** 看线路。 |
+| 选择角色 | 开场从八种造型中选择，再调脸型。第一人称低头能看见自己的身体和骑车的动作。 |
+| 骑车或飞行 | **B** 上下车，**Q / E** 换挡，**Shift** 加速，**Tab** 更换跟随镜头。**F** 起飞或下落。 |
+| 参加比赛 | **N** 选赛道，赛时 **N** 暂停，**Esc** 退赛。赛道清空普通道路交通，退出后恢复。 |
+| 手机拍照 | **O** 打开手机，**7** 识景，识别后 **Enter** 查看实景、**I** 看来源。相机有定时和多焦段。 |
+| 调整画面和声音 | **Esc → 环境与设置**。在「画质」切换四档预设或逐项调节，在「声音与操作」单独调骑行音量。 |
 
-本作是独立制作的伦敦城市漫游游戏。建筑、街道和天气包含艺术还原，请勿用于现实导航。快速转身或跨区时可能短暂掉帧，个别角色衣物在近距离仍有穿插。
+本作是独立制作的伦敦城市漫游游戏，地理与交通经过游戏化处理，不能用于现实导航。首次加载、快速转向和跨区时可能有短时帧率波动，部分衣物近看仍可能穿插。详见[版本说明与署名](docs/City105/README.md)。
 
-## 源码与历史版本
+## 工程与历史版本
 
-当前主分支包含 [City 104 的 UE 5.8 C++ 源码](Thames/Source)、[配置](Thames/Config)与[分享版启动器](distribution/City104/Launch104.cpp)。新地图的编辑器资源、原始素材、引擎和第三方插件不随本次源码提交提供。仓库原有的建模与生成脚本保留供查阅，详见[构建范围](docs/City104/README.md#工程范围)。
+本次同步了 [UE 5.8 源码](Thames/Source)、[配置](Thames/Config)和[分享版启动器](distribution/City105/Launch105.cpp)。编辑器地图资源、外部 Actor、建模原件和第三方插件需要单独准备。下载运行版即可直接游玩。参见[工程范围](docs/City105/README.md#工程范围)。
 
-要打开旧版可编辑地图，请使用配套的 [1.0 源码](https://github.com/hyh-1107/London-in-the-Mist/tree/v1.0.0)、[1.0 地图和 Blender 资源](https://github.com/hyh-1107/London-in-the-Mist/releases/tag/v1.0.0)与[旧版构建指南](https://github.com/hyh-1107/London-in-the-Mist/blob/v1.0.0/docs/BUILD.md)。旧地图与 City 104 的新代码需要不同的资源集。
+[City 104 发行页](https://github.com/hyh-1107/London-in-the-Mist/releases/tag/city-104)　·　[早期可编辑版源码](https://github.com/hyh-1107/London-in-the-Mist/tree/v1.0.0)　·　[对应地图和 Blender 资源](https://github.com/hyh-1107/London-in-the-Mist/releases/tag/v1.0.0)　·　[旧版构建指南](https://github.com/hyh-1107/London-in-the-Mist/blob/v1.0.0/docs/BUILD.md)
 
 ## English
 
-**City 104** is a single-player London exploration game for Windows x64 with a Simplified Chinese interface. Download all five numbered parts from [Releases](https://github.com/hyh-1107/London-in-the-Mist/releases). Open `.zip.001` in 7-Zip, extract the entire folder and launch **雾岸伦敦.exe**. A single full ZIP shared by a friend can be extracted directly. Saves live in the new `Player` folder beside the launcher. The current source snapshot omits editable city content and proprietary plugins.
-
----
-
-© OpenStreetMap contributors · [ODbL](https://www.openstreetmap.org/copyright). Contains public sector information licensed under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). See [credits](docs/City104/Credits.txt) for people, data, sound and technology. Individual photograph credits are included in the game. Publication does not grant a general licence to the project or change the terms of third-party materials.
+City 105 is a single-player London exploration game for Windows x64 with a Simplified Chinese UI. Download all four volumes from the [release page](https://github.com/hyh-1107/London-in-the-Mist/releases/tag/city-105), open `.7z.001` with 7-Zip and extract the entire folder. Run **雾岸伦敦.exe** next to the Game folder. Progress is stored in the local Player folder. The source snapshot requires additional editor assets and plugins.

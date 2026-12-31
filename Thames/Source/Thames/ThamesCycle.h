@@ -26,6 +26,9 @@ struct FThamesCycle
     double Support=1.,Nose=0.,AirTrim102=0.,TrickStart99=0.,Flash=0.;
     double Offset100=0.,Tap100=0.,PitchTime100=0.,Stuck100=0.,Rattle100=0.;
     double Front100=0.,Rear100=0.;
+    FVector Slip105=FVector::ZeroVector;
+    double Skid105=0.,YawKick105=0.,Knock105=0.;
+    uint32 Impulse105=0;
     int TricksLanded102=0;
     bool Manual=false,Complete=false;
     double Flow99=0.,Rise99=0.,StopHold99=0.,Reverse99=0.,Stunt99=0.,Reward99=0.,ChainTime99=0.,Wheelie99=0.;

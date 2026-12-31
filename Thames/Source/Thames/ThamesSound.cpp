@@ -1,4 +1,5 @@
 #include "ThamesSound.h"
+#include "ThamesRideSound105.h"
 #include "ThamesCivic104.h"
 #include "ThamesMetro.h"
 #include <atomic>
@@ -34,7 +35,7 @@ struct FListening
     FWater100 Env;
     FGain Loops[LoopCount];
     int Steps=0,Calls=0;
-    float RideSpeed=0,RideChain=0,RideRain=0,RideBrake=0,RideAir=0,RideJet=0,RidePing=0;
+    ThamesSound105::Input Riding;
     float FootStrength=0,CallPan=0,CallStrength=0,Gain=0;
 };
 struct FVoice
@@ -59,9 +60,7 @@ class FThamesGenerator final: public ISoundGenerator
     ThamesAudio::FListening Target;
     ThamesAudio::FRailMix Rail;
 
-    uint32 RideNoise=114715u;
-    float Freewheel=0,TickPop=0,WindMemory=0,RideGain=0,LastSample=0;
-    float TyreMute=0,RideWind=0,PickupPop=0,TokenAge99=1,ClickFilter99=0,LandingPop=0,LowRoad=0,LastAir=0,LastPing=0;
+    ThamesSound105::Bike Rolling;
     int LastStep=0,LastBird=0;
     float Gain=0;
 public:
@@ -69,6 +68,8 @@ public:
     bool bInspect=false,bQuiet=false;
     std::atomic<int64> Rendered{0};
     std::atomic<int32> Peak{0};
+    std::atomic<int32> Stem105{0},Level105{0};
+    double NextMeter105=0;
     bool Load()
     {
         using namespace ThamesAudio;
@@ -178,51 +179,7 @@ public:
         }
         Rail.Render(Out,Frames,Rate,Now.Rail);
         // Non-tonal chain, pawls, tyre spray and air. Only scalar inputs cross threads.
-        if(Now.RideSpeed>.001f||RideGain>.001f)
-        {
-            const float ToGain=(Now.RideSpeed-RideGain)/Frames;
-            const float Cut=FMath::Min(1.f,2600.f/Rate);
-            const float Damp=FMath::Exp(-1450.f/Rate);
-            const float FloorPop=FMath::Exp(-21.f/Rate),Sweep=FMath::Exp(-31.f/Rate);
-            if(Now.RideAir<.5f&&LastAir>.5f&&Now.RideSpeed>.05f)LandingPop=1.f;
-            if(Now.RidePing>LastPing+.089f){
-            PickupPop=1.f;
-            if(Now.RidePing>1.f)TokenAge99=0.f;
-        }
-            LastPing=Now.RidePing;LastAir=Now.RideAir;
-            const float ToAir=(Now.RideAir-TyreMute)/Frames;
-            const float ToJet=(Now.RideJet-RideWind)/Frames;
-            for(int i=0;i<Frames;++i){
-                RideGain+=ToGain;
-                RideNoise=1664525u*RideNoise+1013904223u;
-                const float Noise=float(RideNoise>>9)*.0000002384185791f-1.f;
-                WindMemory+=Cut*(Noise-WindMemory);
-                Freewheel+=(Now.RideChain>0.f?Now.RideChain*.62f:RideGain*121.f)/Rate;
-                if(Freewheel>=1.f){Freewheel-=1.f;TickPop=Now.RideChain>0.f?245.f:570.f;}
-                TickPop*=Damp;
-                TyreMute+=ToAir;RideWind+=ToJet;
-                LowRoad+=FMath::Min(1.f,1180.f/Rate)*(Noise-LowRoad);
-                LandingPop*=FloorPop;PickupPop*=Sweep;
-                // Wind remains over jumps, chain and tyre contact do not.
-                const float Wheel=Noise*(38.f+107.f*Now.RideRain+156.f*Now.RideBrake)+(Noise-LastSample)*TickPop;
-                const float AirNoise=WindMemory*RideGain*(1350.f+RideWind*930.f+TyreMute*350.f);
-                const float Contact=LandingPop*5290.f*LowRoad+PickupPop*(Noise-WindMemory)*318.f;
-                // Latch, inrush of air, then the smaller mechanical catch.
-            // A filtered noise envelope avoids a continuous electronic tone.
-            float Clasp99=0.f;
-            if(TokenAge99<.238f){
-                TokenAge99+=1.f/Rate;
-                const float U99=TokenAge99/.238f;
-                const float Jet99=4.f*U99*(1.f-U99);
-                const float Pin99=FMath::Max(0.f,1.f-81.f*FMath::Abs(TokenAge99-.147f));
-                ClickFilter99+=FMath::Min(1.f,(1080.f+18100.f*U99*U99)/Rate)*(Noise-ClickFilter99);
-                Clasp99=Jet99*(ClickFilter99-LowRoad)*1860.f+Pin99*(Noise-WindMemory)*1520.f;
-            }
-            const float Road=RideGain*(AirNoise+Wheel*(1.f-TyreMute)+Contact)+Clasp99;
-                LastSample=Noise;
-                Out[2*i]+=Road*.93f;Out[2*i+1]+=Road;
-            }
-        }
+        const float StemPower=Rolling.Mix(Out,Frames,Rate,Now.Riding,bInspect);
         Tide.Render(Out,Frames,Rate,Now.Env,Now.Rail);
         float Fade=(Now.Gain-Gain)*Filter/Frames;
         for(int i=0;i<Frames;i++)
@@ -238,6 +195,8 @@ public:
         {
             float P=0;
             for(int32 i=0;i<Samples;++i)P=FMath::Max(FMath::Abs(Out[i]),P);
+            Stem105.store(FMath::RoundToInt(1.e6f*FMath::Sqrt(StemPower)*Gain),std::memory_order_relaxed);
+            Level105.store(FMath::RoundToInt(1.e6f*P),std::memory_order_relaxed);
             Peak.store(FMath::Max(Peak.load(std::memory_order_relaxed),FMath::RoundToInt(P*1000000.f)),std::memory_order_relaxed);
             Rendered.fetch_add(Frames,std::memory_order_relaxed);
             // Let the real audio device callback exercise the entire mix without
@@ -265,7 +224,7 @@ bool UThamesSound::Open(const FThamesLife& Life,bool bOffline)
     Street=MakeShared<FAcoustic100>();
     Street->Start();
     Generator->bInspect=FParse::Param(FCommandLine::Get(),TEXT("SurveyTest"));
-    Generator->bQuiet=Generator->bInspect&&!bOffline;
+    Generator->bQuiet=Generator->bInspect&&!bOffline&&!FParse::Param(FCommandLine::Get(),TEXT("THAudible105"));
     if(!bOffline)Start();
     UE_LOG(LogTemp,Display,TEXT("THAMES_SOUND ear100 grid %d offline %d"),Street->Mark.Num(),bOffline);
     return true;
@@ -303,14 +262,19 @@ void UThamesSound::Listen(const FThamesLife& Life,const FVector& P,const FRotato
     }
     const auto& Cycle=Life.Rig.Bike;
     if(Cycle.Active&&!bTransition){
-        Mix.RideSpeed=FMath::Clamp(float(Cycle.Speed*.000585),0.f,1.32f);
-        Mix.RideChain=float(Cycle.Drive.cadence);
-        Mix.RideRain=FMath::Clamp(Life.PooledWater,0.f,1.f);
-        Mix.RideBrake=Cycle.bBrake?1.f:0.f;
-        Mix.RideAir=Airborne?1.f:0.f;
-        Mix.RideJet=FMath::Clamp(Rush*1.5f+float(Cycle.Drive.surge)*.28f,0.f,1.f);
-        Mix.RidePing=Pulse;
-        if(Airborne)Mix.RideChain=0.f;
+        auto& Tyre=Mix.Riding;
+        Tyre.metres=FMath::Clamp(float(FMath::Max(Cycle.Speed,Cycle.Reverse99)*.01),0.f,40.f);
+        Tyre.rpm=Airborne||!Cycle.bPedal?0.f:float(Cycle.Drive.cadence);
+        Tyre.gear=Cycle.Drive.gear;
+        Tyre.rain=FMath::Clamp(Life.PooledWater,0.f,1.f);
+        Tyre.brake=Cycle.bBrake?1.f:0.f;
+        Tyre.air=Airborne?1.f:0.f;
+        Tyre.jet=FMath::Clamp(Rush*1.5f+float(Cycle.Drive.surge)*.28f,0.f,1.f);
+        Tyre.ping=Pulse;
+        Tyre.hits=Cycle.Impulse105;
+        Tyre.hit=float(Cycle.Knock105);
+        Tyre.rough=FMath::Clamp(float(Cycle.Rattle100),0.f,1.f);
+        Tyre.race=Life.ClosedRoad96!=0;
     }
     if(Pace>8&&!bTransition&&!Cycle.Active)
     {
@@ -328,7 +292,15 @@ void UThamesSound::Listen(const FThamesLife& Life,const FVector& P,const FRotato
     }
     Mix.Steps=Step;Mix.Calls=Bird;Mix.FootStrength=FMath::Clamp(Pace/178.f,.4f,1.18f)*Street->FootGain;
     Mix.CallPan=Street->BirdPan*.66f;Mix.CallStrength=.65f*Street->BirdGain;
+    Mix.Riding.hits=Cycle.Impulse105;
     Generator->Push(Mix);
+    if(Generator->bInspect&&Cycle.Active&&ThamesEvents96::Active()&&(Generator->NextMeter105-=Delta)<=0.){
+        Generator->NextMeter105=.31;
+        THAMES_EVENT96(Display,TEXT("WHEEL105 race=%d mps=%.2f rpm=%.1f stem=%.6f peak=%.6f frames=%lld mix=%d muted=%d bicycle=%.2f"),
+            int(Mix.Riding.race),Mix.Riding.metres,Mix.Riding.rpm,
+            Generator->Stem105.load(std::memory_order_relaxed)*1.e-6,Generator->Level105.load(std::memory_order_relaxed)*1.e-6,
+            Generator->Rendered.load(std::memory_order_relaxed),Mode,int(Generator->bQuiet),Mix.Riding.volume);
+    }
 }
 void UThamesSound::Record(const FString& Folder,int Frame,double FPS)
 {

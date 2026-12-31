@@ -8,17 +8,18 @@ namespace ThamesUI
     enum Action : int32
     {
         None=0,Play=1,City,Guided,Configure,Exit,Resume,Controls,Home,ToggleMini,Photo,Cancel,Confirm,
-        WeatherTab100=13,GraphicsTab100,StreetTab100,Motion100,MenuBack100,View100,Skip100,PauseEnv100,MapExit=24,Find,Clear,ZoomIn,ZoomOut,Locate,All,Go,OpenWeb,OpenMap,Return,Collapse,Expand,
+        WeatherTab100=13,GraphicsTab100,StreetTab100,Motion100,MenuBack100,View100,Skip100,PauseEnv100,DetailTab105,MapExit=24,Find,Clear,ZoomIn,ZoomOut,Locate,All,Go,OpenWeb,OpenMap,Return,Collapse,Expand,
         Saved,Save,Recent,PrevList,NextList,BaseMap,ResetMap,
         Setup=60,Music=72,Slower,Faster,Camera,Stop,Legends,Stats,Vista,
-        MenuSky=80,NarrowLens=91,WidenLens,Street95=93,Category=100,List=200,Pin=800,Select=1400
+        MenuSky=80,NarrowLens=91,WidenLens,Street95=93,Quieter105=97,Louder105,Category=100,List=200,Pin=800,Select=1400
     };
     static_assert(Pin-List>=512 && Select-Pin>=512, "Atlas hits require separate list and pin ranges");
     enum PaperAction100 : int32 {
         ClosePage=2110,ConfirmPage,RestartRide,RetryGate,LeaveRide,SwitchStyle,SwitchAssist,SwitchFormat,RoadPaint102,
         GuidePage,GoPage,EnlargePage,PageNext,PageLast,
         CourseAt=2140,GiftAt=2160,SheetAt=2200,DayAt=2230,
-        WorkshopAt=2250,LineAt=2260,SwatchAt=2270,TurnAt=2290,ZoomAt=2295,Reset102=2300,Focus102,Spin102
+        WorkshopAt=2250,LineAt=2260,SwatchAt=2270,TurnAt=2290,ZoomAt=2295,Reset102=2300,Focus102,Spin102,
+        Undo105=2400,Quick105=2410,Layer105=2420
     };
     struct FZone
     {

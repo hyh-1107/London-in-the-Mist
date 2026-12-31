@@ -144,22 +144,21 @@ void UThamesMeadow::RecordGraphics(UWorld* World,const FString& Folder)
     FFileHelper::SaveStringToFile(Csv,*(Folder/TEXT("graphics.csv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 }
 
-void UThamesMeadow::Select(bool bPhotography,bool bTrial,int32 Lighting,bool bGarden)
+void UThamesMeadow::Select(bool bPhotography,bool bTrial,int32 Lighting,bool bGarden,const FThamesVisual105::View& Fine)
 {
     // Tiny animated blades were invalidating the virtual shadow pages in Jubilee Gardens.
     // Turf still receives light, building and tree shadows and the contact shading of the soil.
     // Preserve the full casting path for close studies and photography.
-    const bool Fast=!bPhotography&&Lighting==2;
-    const bool Balanced=!bPhotography&&Lighting==1;
+    using P105=FThamesVisual105;
+    const int32 NextRange=Fine[P105::Turf];
     const int32 NextMode=bPhotography?3:Lighting;
-    int32 NextReach=bPhotography?12200:Fast?2230:Balanced?3260:5500;
-    int32 NextWind=bPhotography?0:Fast?1050:Balanced?1650:3500;
-    int32 NextShade=(bPhotography||Lighting==0)?1:0;
-    int32 NextTreeWind=Fast?1620:Balanced?2460:10700;
-    // Visible geometry stays at its original distances. Reuse the shader's
-    // continuous falloff; full wind through 39m, still beyond ~63m in fine walk.
-    if(bGarden&&!bPhotography&&Lighting==0&&!FParse::Param(FCommandLine::Get(),TEXT("TH77Wind")))
-        NextTreeWind=7200;
+    int32 NextReach=Fine.GrassEnd();
+    const int32 WindValues[]={1050,1650,3500,0};
+    int32 NextWind=WindValues[NextRange];
+    int32 NextShade=Fine[P105::Blade];
+    int32 NextTreeWind=Fine.CanopyEnd();
+    if(Fine[P105::Tree]==2&&(!bGarden||FParse::Param(FCommandLine::Get(),TEXT("TH77Wind"))))
+        NextTreeWind=10700;
     if(bTrial&&!bPhotography)
     {
         const TCHAR* Args=FCommandLine::Get();
@@ -171,10 +170,10 @@ void UThamesMeadow::Select(bool bPhotography,bool bTrial,int32 Lighting,bool bGa
     NextReach=FMath::Clamp(NextReach,1200,12200);
     NextWind=FMath::Clamp(NextWind,0,12200);
     NextTreeWind=FMath::Clamp(NextTreeWind,1200,10700);
-    if(NextMode==RangeMode&&NextReach==Reach&&NextWind==Wind&&(NextShade!=0)==bShade&&NextTreeWind==TreeWind&&bGarden==bTightGust)return;
+    if(NextMode==RangeMode&&NextRange==Turf105&&NextReach==Reach&&NextWind==Wind&&(NextShade!=0)==bShade&&NextTreeWind==TreeWind&&bGarden==bTightGust)return;
     bTightGust=bGarden;
     bTightCanopy=bGarden&&!FParse::Param(FCommandLine::Get(),TEXT("TH76Canopy"));
-    RangeMode=NextMode;
+    RangeMode=NextMode;Turf105=NextRange;
     Reach=NextReach;Wind=NextWind;bShade=NextShade!=0;TreeWind=NextTreeWind;
     for(TActorIterator<AThamesDistrict> It(GetWorld());It;++It)
         if(It->HasActorBegunPlay())Configure(**It);
@@ -282,7 +281,7 @@ void UThamesMeadow::Configure(AThamesDistrict& District) const
     const bool bTree=District.Layer==TEXT("Foliage");
     if(!bTree&&District.Layer!=TEXT("Detail")&&District.Layer!=TEXT("Street"))return;
     TInlineComponentArray<UStaticMeshComponent*> Meshes(&District);
-    const bool bGrassShadow=bShade&&bTightGust&&RangeMode==0&&
+    const bool bGrassShadow=bShade&&bTightGust&&Turf105!=3&&
         !FParse::Param(FCommandLine::Get(),TEXT("TH77Grass"));
     for(auto* Part:Meshes)
     {
@@ -316,7 +315,7 @@ void UThamesMeadow::Configure(AThamesDistrict& District) const
             }
             continue;
         }
-        const int32 Lock=RangeMode==3?1:0;
+        const int32 Lock=Turf105==3?1:0;
         if(Grass->GetForcedLodModel()!=Lock)Grass->SetForcedLodModel(Lock);
         // Stagger the last few metres across the species. Static seeds survive cell changes.
         const int32 End=Reach>=12200?12200:Reach+int32(uint32(Grass->InstancingRandomSeed)%531u);

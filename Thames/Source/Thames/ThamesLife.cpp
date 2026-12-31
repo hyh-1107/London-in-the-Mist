@@ -1,5 +1,6 @@
 #include "ThamesLife.h"
 #include "ThamesCivic104.h"
+#include "ThamesJunction105.h"
 #include "ThamesHabitat104.h"
 #include "ThamesMetro.h"
 #include "ThamesEvents96.h"
@@ -50,14 +51,18 @@ struct FSky
     float Power,Elevation,Azimuth,Angle,Density,Lights,EV,Windows,Evening,Dry;
     FLinearColor Sun,Air;
 };
+// The six panoramic skies have very different integrated luminance. The clear
+// cube is particularly dark below the horizon. Keep a separate direct key,
+// sky fill and highlight response instead of compensating the whole picture.
 static const FSky Conditions[]={
-    {.237f,16,-123,23,.000508f,.183f,.094f,.321f,.052f,.061f,{1,.936f,.847f},{.385f,.453f,.53f}},
-    {.381f,10,91,11,.00216f,.108f,.11f,.21f,.034f,.277f,{1,.887f,.766f},{.521f,.472f,.423f}},
-    {2.01f,9,-107,2.15f,.000667f,.34f,-.109f,.551f,.146f,.329f,{1,.582f,.277f},{.63f,.338f,.162f}},
-    {.078f,6,-92,29,.000721f,.689f,.071f,.81f,.684f,.132f,{.594f,.702f,1},{.103f,.184f,.344f}},
-    {0,7,0,27,.000788f,.847f,1.122f,1.106f,.942f,0,{.32f,.44f,1},{.007f,.013f,.034f}},
-    {.108f,39,171,1.39f,.000279f,.04f,-.19f,.081f,.002f,.965f,{1,.98f,.932f},{.618f,.741f,.863f}}
+    {.69f,29,-123,6.20f,.00051f,.159f,.061f,.321f,.052f,.061f,{.924f,.965f,1},{.369f,.448f,.529f}},
+    {1.57f,14,91,3.40f,.00237f,.112f,.042f,.21f,.034f,.277f,{1,.818f,.587f},{.576f,.516f,.451f}},
+    {2.91f,11,-107,1.18f,.00061f,.34f,-.123f,.551f,.146f,.329f,{1,.503f,.201f},{.676f,.312f,.127f}},
+    {.384f,18,-92,4.9f,.00069f,.712f,.136f,.81f,.703f,.132f,{.491f,.676f,1},{.103f,.184f,.344f}},
+    {.052f,37,39,5.6f,.00082f,.887f,1.166f,1.106f,.964f,0,{.428f,.576f,1},{.008f,.016f,.037f}},
+    {2.84f,44,-38,.84f,.000234f,.026f,-.065f,.081f,.002f,.965f,{1,.946f,.831f},{.57f,.714f,.876f}}
 };
+static_assert(UE_ARRAY_COUNT(Conditions)==6);
 static TAutoConsoleVariable<float> Exposure(TEXT("th.Exposure"),0,TEXT("Absolute compensation, stops"));
 static TAutoConsoleVariable<float> DomeScale(TEXT("th.Sky"),1,TEXT("Sky image radiance"));
 static TAutoConsoleVariable<float> AmbientScale(TEXT("th.Ambient"),1,TEXT("Sky diffuse radiance"));
@@ -334,7 +339,7 @@ bool FThamesLife::Open(UWorld* W,FThamesOptions& O)
         const FString Fixture=Item->GetStringField(TEXT("name"));
         P.bConcourse=Fixture.StartsWith(TEXT("Concourse | "));
         P.bShop=Fixture.StartsWith(TEXT("Hospitality"))||Fixture.StartsWith(TEXT("Café"))||Fixture.StartsWith(TEXT("Saloon"));
-        P.bStreet=Fixture.StartsWith(TEXT("Pavement"))||Fixture.StartsWith(TEXT("Sturgeon"))||Fixture.StartsWith(TEXT("Pier light"));
+        P.bStreet=Fixture.StartsWith(TEXT("Lamp • "))||Fixture.StartsWith(TEXT("Pavement"))||Fixture.StartsWith(TEXT("Sturgeon"))||Fixture.StartsWith(TEXT("Pier light"));
         P.bBridge=Fixture.StartsWith(TEXT("Arch "));
         P.bFascia=Fixture.Contains(TEXT("Red Lion"))||Fixture.Contains(TEXT("fascia"));
         P.bSconce=Fixture.Contains(TEXT("Pub • wall"))||Fixture.Contains(TEXT("Pub • threshold"));
@@ -357,6 +362,13 @@ bool FThamesLife::Open(UWorld* W,FThamesOptions& O)
         if(const FTransform* Rest=RestPoses.Find(P.Track))P.Mount=P.Base.GetRelativeTransform(*Rest);
         else P.Track=-1;
         Lamps.Add(MoveTemp(P));
+    }
+    if(!FParse::Param(Args,TEXT("THNoSignals105"))){
+        Junctions105=MakeShared<FThamesJunction105>();
+        if(!Junctions105->Open(*this)){
+            THAMES_EVENT96(Warning,TEXT("SITES105 missing chart or fixtures, keeping the existing street equipment"));
+            Junctions105->Close();Junctions105.Reset();
+        }
     }
     BuildLightIndex94();
     bFrozen=FParse::Param(FCommandLine::Get(),TEXT("THStill"));
@@ -591,16 +603,21 @@ void FThamesLife::SetWeather(bool bForce)
     using namespace ThamesAtmos;
     if(!Settings||!Host.IsValid())return;
     const int W=Settings->Weather;
-    const bool Changed=LastWeather!=W || LastQuality!=Settings->Quality;
+    using P105=FThamesVisual105;
+    const auto T=Settings->Visual105();
+    const int32 Key=T[P105::Sun]+4*(T[P105::Contact]+4*(T[P105::Mist]+5*(T[P105::Glow]+5*T[P105::Glass])));
+    const bool Fixtures=LastWeather!=W||LastLamps105!=T[P105::Lamps]||LastQuality!=Settings->Quality;
+    const bool Changed=Fixtures||Key!=LastLighting105;
     if(!bForce&&!Changed)return;
     const FSky& ConditionsNow=Conditions[W-1];const auto& C=ConditionsNow;
     // The Cycles reference is AgX medium-high contrast. Compensate the different
     // view transform and hemispherical weighting of UE's dynamic sky.
     const bool Night=W==4||W==5;
     const bool Day=W==1;
-    const float Offsets[]={-.278f,-.218f,-.188f,-.276f,-.33f,-.212f};
-    const float SkyGain[]={.976f,.946f,.953f,.843f,.837f,.963f};
-    const float Ambient=Settings->Quality?(Night?1.345f:1.084f):(Night?1.292f:1.017f);
+    const float Offsets[]={-.278f,-.218f,-.188f,-.237f,-.33f,-.026f};
+    const float SkyGain[]={.94f,.913f,.958f,.899f,.85f,.892f};
+    constexpr float SkyFill[]={.92f,.86f,.88f,1.41f,1.78f,2.12f};
+    const float Ambient=SkyFill[W-1]*(Settings->Quality?1.05f:1.f);
     const float Bias=C.EV+Offsets[W-1]+Exposure.GetValueOnGameThread();
     const float Strength=(Settings->Quality?.67f:.896f)*Occlusion.GetValueOnGameThread();
     if(Host->WeatherSkies.IsValidIndex(W-1))SetSky(Host->WeatherSkies[W-1].LoadSynchronous());
@@ -610,9 +627,21 @@ void FThamesLife::SetWeather(bool bForce)
         auto* L=CastChecked<UDirectionalLightComponent>(Sun->GetLightComponent());
         Sun->SetActorRotation(FRotator(-C.Elevation,-C.Azimuth,0));
         L->SetLightColor(C.Sun,false);
-        L->SetIntensity(C.Power*Direct.GetValueOnGameThread()*(Day?.864f:1.f));
-        L->SetLightSourceAngle(FMath::Min(C.Angle,Settings->Quality?20.f:9.f));
-        L->SetDynamicShadowDistanceMovableLight(Settings->Quality?31600.f:18700.f);
+        L->SetIntensity(C.Power*Direct.GetValueOnGameThread());
+        L->SetLightSourceAngle(C.Angle);
+        L->SetCastShadows(!Settings->bAuditShadows);
+        L->SetShadowAmount(1.f);
+        // World centimetres. Let VSM do the silhouettes; this is only for
+        // the last part of the gap under shoes, fence feet and paving kerbs.
+        L->ContactShadowLengthInWS=true;
+        constexpr float ContactScale[]={.48f,.78f,1.f,1.24f};
+        const float Cast105=(!Settings->Tune105.Use105&&Settings->Tune105.Stored[P105::Contact]<0)?1.f:ContactScale[T[P105::Contact]];
+        L->ContactShadowLength=Cast105*(W==6?14.f:W==3?12.f:8.f);
+        L->ContactShadowCastingIntensity=W==5?.28f:W==1?.41f:.61f;
+        L->ContactShadowNonCastingIntensity=0.f;
+        L->SetVolumetricScatteringIntensity(W==2?1.24f:W==3?.9f:W==6?.44f:.75f);
+        L->MarkRenderStateDirty();
+        L->SetDynamicShadowDistanceMovableLight(T[P105::Sun]==3?31600.f:18700.f);
         L->SetVisibility(C.Power>0);
     }
     if(Dome.IsValid())
@@ -626,7 +655,7 @@ void FThamesLife::SetWeather(bool bForce)
         auto* L=Air->GetComponent();
         L->SetFogDensity(C.Density*14.427f*Fog.GetValueOnGameThread()*(Day?1.083f:W==4?.794f:.935f));
         L->SetFogInscatteringColor(W==4?FLinearColor(.062f,.114f,.183f):C.Air);
-        L->SetVolumetricFog(true);L->SetVolumetricFogDistance(Settings->Quality?21800.f:12600.f);
+        L->SetVolumetricFog(T[P105::Mist]>0);L->SetVolumetricFogDistance(T[P105::Mist]>=4?21800.f:12600.f);
         L->SetVolumetricFogExtinctionScale(.882f);
     }
     if(Grade.IsValid())
@@ -635,7 +664,9 @@ void FThamesLife::SetWeather(bool bForce)
         PP.bOverride_AutoExposureBias=true;
         BaseExposure=Bias;PP.AutoExposureBias=BaseExposure;
         PP.bOverride_BloomIntensity=true;
-        PP.BloomIntensity=W==5?.416f:W==4?.348f:.168f;
+        constexpr float Glow105[]={0.f,.55f,.79f,1.f,1.145f};
+        const float Gain105=(!Settings->Tune105.Use105&&Settings->Tune105.Stored[P105::Glow]<0)?1.f:Glow105[T[P105::Glow]];
+        PP.BloomIntensity=Gain105*(W==5?.416f:W==4?.348f:.168f);
         PP.bOverride_FilmToe=true;PP.FilmToe=Night?.493f:.529f;
         PP.bOverride_FilmShoulder=true;PP.FilmShoulder=.288f;
         PP.bOverride_ColorSaturation=true;
@@ -647,7 +678,7 @@ void FThamesLife::SetWeather(bool bForce)
         PP.bOverride_ScreenSpaceReflectionMaxRoughness=true;
         PP.ScreenSpaceReflectionMaxRoughness=.582f;
         PP.bOverride_ScreenSpaceReflectionQuality=true;
-        PP.ScreenSpaceReflectionQuality=Settings->Quality?99:78;
+        PP.ScreenSpaceReflectionQuality=T[P105::Glass]==3?99:78;
     }
     if(MPC.IsValid())
     {
@@ -661,12 +692,16 @@ void FThamesLife::SetWeather(bool bForce)
         MPC->SetVectorParameterValue(TEXT("Pigment"),FirstPigment);
         MPC->SetVectorParameterValue(TEXT("Air"),FLinearColor(C.Air.R,C.Air.G,C.Air.B,C.Density));
     }
+    if(Fixtures){
+    ResetPools105();
     for(int L:ActiveLights)
     {
         if(Lamps[L].Light.IsValid())Lamps[L].Light->DestroyComponent();
         Lamps[L].Light.Reset();
     }
     ActiveLights.Reset();LightTime=-1;ShowersTime=-1;
+    }
+    LastLighting105=Key;LastLamps105=T[P105::Lamps];
     LastLightArea=-1.f;LastWaterfront=-1.f;
     LastWeather=W;LastQuality=Settings->Quality;
     UpdateRain();
@@ -730,7 +765,7 @@ void FThamesLife::StepPopulation(const FVector& Eye,float Delta)
         C.PavementNearest=DBL_MAX;C.bPavement=false;
     }
     OnPavement=0;
-    if((!bArchitectureOnly || (bStreet95&&Settings->Shows95(0)))&&!Settings->bIsolatePeople)
+    if(!ClosedRoad96&&(!bArchitectureOnly || (bStreet95&&Settings->Shows95(0)))&&!Settings->bIsolatePeople)
         StepPavements(Eye,bFrozen?0.f:Delta);
     if(bStreet95)StepStreet95(Eye,bFrozen?0.:double(Delta));
     StepLocal(bFrozen?0.:double(Delta),Eye);
@@ -755,6 +790,15 @@ void FThamesLife::StepPopulation(const FVector& Eye,float Delta)
     }
     for(auto& C:Companies)
     {
+        // Do not just skip the update. The previous visible batch would then
+        // remain frozen in the world (and reachable by the acoustic sampler).
+        if(ClosedRoad96&&(C.bCrowd||(C.bVehicle&&!C.bRail))){
+            if(!C.Last.IsEmpty()){
+                if(auto* Group=C.Group.Get())Group->ClearInstances();
+                C.Last.Reset();C.Previous.Reset();C.Next=0.;
+            }
+            continue;
+        }
         if((Settings->bIsolateCars&&C.bVehicle&&!C.bRail)||
            (Settings->bIsolatePeople&&C.bCrowd)||
            (Settings->bIsolateWheel&&C.bEye))continue;
@@ -765,6 +809,7 @@ void FThamesLife::StepPopulation(const FVector& Eye,float Delta)
             auto& Item=C.Members[i];
             // Apply the same actor-level gate to the travelling body, riders, glass and wheels.
             // A passenger never inherits the landmark's skyline range.
+            if(ClosedRoad96&&(Item.PassengerSeed||Item.FleetRoot>=0)){Item.bVisible=false;continue;}
             if(Item.PassengerSeed&&((Item.Eye&&FVector::DistSquared(Eye,EyeCentre)>FMath::Square(23700.))||
                 (!Item.Eye&&Item.Track==LaunchBody102&&FVector::DistSquared(Eye,Launch.GetLocation())>FMath::Square(18500.)))){
                 Item.bVisible=false;continue;
@@ -979,8 +1024,10 @@ void FThamesLife::StepLights(const FVector& Eye)
         TArray<int,TInlineAllocator<128>> Candidates;
         int Limit=MaxLightCount.GetValueOnGameThread();
         const bool Evening=Settings->Weather==4||Settings->Weather==5||Settings->Weather==3;
-        if(Limit<=0)Limit=Settings->Quality?(Evening?138:88):Settings->WalkStyle==2?(Evening?48:24):
-            Settings->WalkStyle==1?(Evening?68:34):(Evening?81:43);
+        const int LampGrade=Settings->Visual105()[FThamesVisual105::Lamps];
+        const bool Extra=LampGrade==3;
+        if(Limit<=0)Limit=Extra?(Evening?138:88):LampGrade==0?(Evening?48:24):
+            LampGrade==1?(Evening?68:34):(Evening?81:43);
         if(Settings->TrialLampLimit>0)Limit=FMath::Clamp(Settings->TrialLampLimit,1,160);
         FindPracticalLights94(Eye);
         for(int i:LocalLights94)
@@ -991,20 +1038,20 @@ void FThamesLife::StepLights(const FVector& Eye)
             float D=float(FVector::Distance(Eye,T.GetLocation()));
             float Watt=L.Power*(L.bConcourse?(L.bEvening?(.108f+.381f*Day.Evening):(.646f-.328f*Day.Evening)):(L.bEvening?Day.Evening:Day.Lights));
             float Range=FMath::Clamp(4600.f+FMath::Sqrt(Watt)*575.f+(L.Type==1?L.Width*.6f:0.f),4650.f,30700.f);
-            Range*=Settings->Quality?1.42f:.90f;
-            if(L.bWash && Evening)Range=Settings->Quality?83900.f:71900.f;
+            Range*=Extra?1.42f:.90f;
+            if(L.bWash && Evening)Range=Extra?83900.f:71900.f;
             if(L.bPalace&&Evening)Range=114000.f;
             if(L.bBridge && Evening)Range=49200.f;
             if(L.bShow){if(Bells<=.001f)continue;Range=3970.f;}
-            if(L.bStreet && Evening)Range=Settings->Quality?19000.f:13300.f;
+            if(L.bStreet && Evening)Range=Extra?19000.f:13300.f;
             if(L.Track>=0)Range=FMath::Min(Range,6900.f);
             // Local pools under station ceilings. Keep just the landing lit from the street.
-            if(L.bConcourse)Range=Eye.Z>T.GetLocation().Z+86.0 ? 715.f : (Settings->Quality?2180.f:1660.f);
+            if(L.bConcourse)Range=Eye.Z>T.GetLocation().Z+86.0 ? 715.f : (Extra?2180.f:1660.f);
             if(L.bPool94)
             {
                 // No day cut in a covered space. The two fluxes are authored independently.
                 Watt=FMath::Lerp(L.Power,L.Width,Day.Evening);
-                Range=Settings->Quality?2850.f:2140.f;
+                Range=Extra?2850.f:2140.f;
                 if(D>810.f&&FMath::Abs(Eye.Z-T.GetLocation().Z)>650.)continue;
             }
             if(Watt>.054f&&D<Range+(L.Light.IsValid()?(L.bConcourse?290.f:1470.f):0.f))
@@ -1074,7 +1121,7 @@ void FThamesLife::StepLights(const FVector& Eye)
             const float Dimension=L.Type==1?.66f*FMath::Max(L.Width,L.Height):0.f;
             const float RadiusScale=L.bStreet?158.f:L.bWash?197.f:L.bSconce?98.f:L.bShop?64.f:110.f;
             Lamp->SetAttenuationRadius(L.bConcourse?(L.bEvening?816.f:509.f):L.bShow?108.f:FMath::Clamp(Dimension+FMath::Sqrt(FMath::Max(0.f,Watt))*RadiusScale,303.f,L.Type==1?7600.f:2200.f));
-            Lamp->SetCastShadows(L.bFascia&&L.Type==1&&Settings->Quality>0);
+            Lamp->SetCastShadows(L.bFascia&&L.Type==1&&Extra);
             if(L.bPool94)
             {
                 L.Target=FMath::Lerp(L.Power,L.Width,Day.Evening)*Bulbs.GetValueOnGameThread();
@@ -1109,6 +1156,7 @@ void FThamesLife::StepLights(const FVector& Eye)
         }
         if(L.Track>=0&&L.Light.IsValid())L.Light->SetWorldTransform(L.Mount*Tracks[L.Track]);
     }
+    if(Settings->Weather>=3&&Settings->Weather<=5&&!Settings->bAuditShadows)StepPools105(Eye);
 }
 void FThamesLife::UpdateRain()
 {
@@ -1251,7 +1299,7 @@ void FThamesLife::Update(double Delta,const FVector& Camera)
     if(!Host.IsValid()||!bReady)return;
     SetWeather();
     FirstLight(Camera);
-    if(!bArchitectureOnly)Passersby(float(Delta),Camera);
+    if(!ClosedRoad96&&!bArchitectureOnly)Passersby(float(Delta),Camera);
     if(MPC.IsValid())
     {
         auto& D=ThamesAtmos::Conditions[Settings->Weather-1];
@@ -1286,7 +1334,12 @@ void FThamesLife::Update(double Delta,const FVector& Camera)
     RefreshShopReflection(Camera,Delta);
     const auto Tube104=Metro104.Pin();
     const FVector Centre104=Tube104&&Tube104->Ready&&Tube104->Active()&&Tube104->Below?Tube104->Eye:(bVisitor?Visitor:Camera);
+    if(Junctions105)Junctions105->Tick(*this,Camera);
     StepPopulation(Centre104,float(Delta));
+    if(Junctions105&&Junctions105->bAudit&&Seconds>=Junctions105->Audit){
+        Junctions105->Audit=Seconds+.29;
+        Junctions105->Report(*this);
+    }
     StepLights(Camera);
     UpdateRain();
 }
@@ -1298,6 +1351,7 @@ void FThamesLife::Close()
         if(G.Group.IsValid())G.Group->DestroyComponent();
         if(G.Ticket){G.Ticket->ReleaseHandle();G.Ticket.Reset();}
     }
+    ResetPools105();
     for(auto& L:Lamps)if(L.Light.IsValid())L.Light->DestroyComponent();
     if(RiverMirror.IsValid()){RiverMirror->DestroyComponent();RiverMirror.Reset();}
     if(PlateView.IsValid()){PlateView->DestroyComponent();PlateView.Reset();}
@@ -1322,6 +1376,7 @@ void FThamesLife::Close()
     WalkLanes.Empty();Walkers.Empty();WalkGrid.Empty();NearbyLanes.Empty();Footfalls.Empty();
     bResident104=false;
     Habitat104.Reset();
+    if(Junctions105){Junctions105->Close();Junctions105.Reset();}
     if(Quarter104){Quarter104->Close();Quarter104.Reset();}
     CloseStreet95();
     Companies.Reset();Lamps.Reset();Keys.Empty();Clips.Reset();Tracks.Reset();Deflection.Reset();

@@ -101,6 +101,7 @@ void FThamesCycle::Reset()
     TricksLanded102=Trick99=LastTrick99=Chain99=0;
     Flow99=FoilTime99=Rise99=StopHold99=Reverse99=Stunt99=Reward99=ChainTime99=Wheelie99=0.;
     Offset100=Tap100=PitchTime100=Rattle100=Stuck100=Front100=Rear100=0.;
+    Slip105=FVector::ZeroVector;Skid105=YawKick105=Knock105=0.;
     Speed=Steer=Roll=Grade=Wheel=CrankAngle=OrbitAge=Effort=0.;
     Hide();
 }
@@ -231,6 +232,8 @@ void AThamesWalker::PedalInput(float Dt,bool Push,bool Brake,double Side,bool Fa
     B.Flow99=FMath::Fmod(B.Flow99+B.Speed*Dt*.00114,1000.);
     B.Flash=FMath::Max(0.,B.Flash-Dt);
     B.Stuck100=FMath::Max(0.,B.Stuck100-Dt);
+    B.Skid105=FMath::Max(0.,B.Skid105-double(Dt));
+    if(Brake||B.Skid105<=0.)B.YawKick105=0.;
     B.Reward99=Brake?0.:FMath::Max(0.,B.Reward99-Dt);
     B.ChainTime99=FMath::Max(0.,B.ChainTime99-Dt);
     if(B.ChainTime99<=0.)B.Chain99=0;
@@ -353,6 +356,15 @@ void AThamesWalker::PedalInput(float Dt,bool Push,bool Brake,double Side,bool Fa
     const double GripYaw=FMath::Min(MaxYaw*GripBoost,FMath::RadiansToDegrees((990.-230.*In.wet+FMath::Clamp((B.Speed-920.)*.86,0.,680.))*GripBoost/FMath::Max(B.Speed,10.)));
     const double Rate=FMath::Clamp(FMath::RadiansToDegrees((B.Speed-B.Reverse99)/105.*FMath::Tan(FMath::DegreesToRadians(B.Steer))),-GripYaw,GripYaw);
     double Swing=Rate*Dt;
+    // Do not wrench the camera around when the front tyre hits a post.
+    // Rate-limited steering can always counteract the short aligning torque.
+    if(B.Skid105>0.&&B.Skid105<.247&&B.Reverse99==0.){
+        const double Turn=B.YawKick105*(1.-FMath::Exp(-13.*Dt));
+        B.YawKick105-=Turn;
+        const FVector Test=FRotator(0.,B.Heading+Swing+Turn,0.).Vector();
+        double Gap=1.;
+        if(!LaneContact104(Feet,Test,FVector::ZeroVector,B.Grade,true,Gap))Swing+=Turn;
+    }
     if(FMath::Abs(Side)>.11&&(B.Stuck100>0.||(!Push&&B.Speed<27.))&&B.Reverse99<13.&&(!Ride96.InMotion()||!Ride96.bAssist)){
         // Foot down, pivot about the rider. Sweep the outer tyre and bar.
         const double Turn=Side*69.*Dt;
@@ -377,6 +389,7 @@ void AThamesWalker::PedalInput(float Dt,bool Push,bool Brake,double Side,bool Fa
     Speed=Dir*(B.Speed-B.Reverse99);
     AvatarYaw=B.Heading;
 }
+#include "ThamesRebound105.inl"
 void AThamesWalker::CycleMotion(float Dt)
 {
     auto& B=Life.Rig.Bike;
@@ -385,27 +398,35 @@ void AThamesWalker::CycleMotion(float Dt)
     const double Total=Dt*(Backward99?B.Reverse99:B.Speed);
     if(Total<.01){Speed=FVector::ZeroVector;B.Tap100*=FMath::Exp(-20.*Dt);B.Rattle100*=FMath::Exp(-16.*Dt);return;}
     const int N=FMath::Clamp(FMath::CeilToInt(Total/10.),1,20);
-    const FVector TravelDir99=Backward99?-Dir:Dir;
+    FVector TravelDir99=Backward99?-Dir:Dir;
+    if(B.Skid105>0.&&!Backward99){
+        const double Grip=FMath::SmoothStep(.013,.244,B.Skid105);
+        TravelDir99=(Dir*(1.-Grip)+B.Slip105*Grip).GetSafeNormal2D();
+        if(TravelDir99.IsNearlyZero())TravelDir99=B.Slip105;
+        Speed=TravelDir99*B.Speed;
+    }
     const FVector Move=TravelDir99*(Total/N);
     double Fraction104=1.;
-    const int32 Obstacle104=LaneContact104(Feet,Dir,TravelDir99*Total,B.Grade,false,Fraction104);
+    FVector Outward105=FVector::ZeroVector;
+    const int32 Obstacle104=LaneContact104(Feet,Dir,TravelDir99*Total,B.Grade,false,Fraction104,&Outward105);
     double Done=0.;
     for(int I=0;I<N;++I)
     {
         FVector Next=Feet;double Slope=0.;++GroundChecks;
         bool Drop=false;
         const bool Contact104=Obstacle104&&I+1>Fraction104*N;
-        const bool Kit=!Contact104&&!Backward99&&Ride96.InMotion()&&Ramp98(Move,Next,Slope);
+        const bool Kit=!Contact104&&!Backward99&&B.Skid105<=0.&&Ride96.InMotion()&&Ramp98(Move,Next,Slope);
         if(Kit&&bInAir){Done+=Total/N;break;}
         FTread100 Wheels;
         const int32 Stop101=Contact104?4+Obstacle104:Kit?0:!Step(Feet,Move,Next,&Drop)?1:
-           FMath::Abs(Next.Z-Feet.Z)>22.65?2:!CycleClear(Next,TravelDir99,Slope,false,&Wheels)?3:
+           FMath::Abs(Next.Z-Feet.Z)>22.65?2:!CycleClear(Next,Backward99?-Dir:Dir,Slope,false,&Wheels)?3:
            Life.TrafficAhead(Feet,Next)?4:0;
         if(Stop101)
         {
             if(Drop&&!Backward99){LeaveLedge(Move);Done+=Total/N;break;}
-            if(!Backward99&&Ride96.InMotion()&&Ride96.Fx.Shield99>0.){
-                auto& Fx99=Ride96.Fx;Fx99.Shield99=0.;Fx99.Rebound99=.66;Fx99.Push=2.4;Fx99.Pulse=.84;
+            const bool Shield105=!Backward99&&Ride96.InMotion()&&Ride96.Fx.Shield99>0.;
+            if(Shield105){
+                auto& Fx99=Ride96.Fx;Fx99.Shield99=0.;Fx99.Rebound99=0.;Fx99.Push=2.4;Fx99.Pulse=.84;
                 Notify(TEXT("护盾回弹    /    调整方向后冲刺"),1.6f);
                 THAMES_EVENT96(Display,TEXT("R99 shield deflect=1"));
             }
@@ -413,7 +434,10 @@ void AThamesWalker::CycleMotion(float Dt)
                 static const bool bDebug=FParse::Param(FCommandLine::Get(),TEXT("THWheelAudit"));
                 if(bDebug)THAMES_EVENT96(Display,TEXT("N101 cycle stop=%d p=%.3f,%.3f,%.3f move=%.4f,%.4f dz=%.3f rev=%d t=%.4f"),Stop101,Feet.X,Feet.Y,Feet.Z,Move.X,Move.Y,Next.Z-Feet.Z,int(Backward99),double(CueAge));
             }
-            ++Blocked;B.Stuck100=.87;B.Speed=B.Reverse99=0.;Speed=FVector::ZeroVector;break;
+            ++Blocked;
+            if(!Backward99&&Deflect105(Move,Contact104?Outward105:FVector::ZeroVector,Stop101,Shield105,false))break;
+            if(Shield105)Ride96.Fx.Rebound99=.32;
+            B.Stuck100=.87;B.Skid105=B.YawKick105=B.Speed=B.Reverse99=0.;Speed=FVector::ZeroVector;break;
         }
         Tilt100(Wheels,Next,Slope,Dt/N,Backward99);
         Feet=Next;Done+=Total/N;

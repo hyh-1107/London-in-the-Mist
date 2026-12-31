@@ -1,4 +1,6 @@
 #include "ThamesPress100.h"
+#include "ThamesQuay105.h"
+#include "ThamesQuality105.inl"
 #include "ThamesMetro.h"
 #include "Engine/Texture2D.h"
 
@@ -12,35 +14,34 @@ void AThamesHUD::DrawBrand(AThamesWalker& P,FThamesInk& D,float X0,float Y0,floa
 
 void AThamesHUD::DrawLaunch100(AThamesWalker& P,FThamesInk& D)
 {
-    using namespace ThamesPress100;
-    auto& V=P.UI;
-    const double X=D.X*.5,Y=D.Y*.5;
-    const bool City=P.bContent;
-    const bool First=V.Restart100==0.&&V.bTitle;
-    auto Place=Nearby(P.MapPosition());
-    D.Box(0,0,D.X,D.Y,Deep);
-    D.Veil(Harbour,.61f,D.X);
-    const int32 State=!City?0:P.WaitTicks<3?1:P.bStreaming?2:!P.Life.Ready()?3:P.bStand?4:5;
-    if(First||!City)
-    {
-        Thames(D,X-520,Y-190,1040,nullptr,.72f);
-        DrawBrand(P,D,X-517,Y-184,.924f);
-        D.Print(TEXT("L O N D O N    I N    T H E    M I S T"),X-513,Y-53,17.5f,Gold,0,true);
+    using namespace ThamesQuay105;
+    const auto& UI105=P.UI;
+    const bool First=!P.bContent||(UI105.Restart100==0.&&UI105.bTitle);
+    const float CX=D.X*.5f-800.f,CY=D.Y*.5f-500.f;
+    const float Left=CX+L,BaseY=CY+Base;
+    if(P.Quay105){
+        const float Fill=FMath::Max(D.X/1600.f,D.Y/1000.f);
+        DrawTexture(P.Quay105,D.S*(D.X-1600.f*Fill)*.5f,D.S*(D.Y-1000.f*Fill)*.5f,
+            1600.f*Fill*D.S,1000.f*Fill*D.S,0,0,1,1,FLinearColor::White,BLEND_Opaque);
+    }else D.Box(0,0,D.X,D.Y,0x1A1715);
+    if(First){
+        DrawBrand(P,D,Left,CY+TitleY,ThamesQuay105::Mark);
+        D.Line(Left+6,CY+NoteY,Left+56,CY+NoteY,Brass,1.75f);
+        D.Print(TEXT("L O N D O N    I N    T H E    M I S T"),Left+73,CY+NoteY,19,Brass);
+    }else{
+        const auto Place=ThamesPress100::Nearby(P.MapPosition());
+        D.Print(P.bTour?TEXT("沿河导览"):P.Stay96.bTransfer?TEXT("电梯抵达"):TEXT("前往街区"),Left+4,CY+TitleY-35,20,Brass);
+        D.Print(P.InRoom96()?FString(TEXT("沃克斯豪尔")):Place.Name,Left,CY+TitleY+41,66,Parch,0,true,false,584);
+        D.Line(Left+6,CY+NoteY-24,Left+51,CY+NoteY-24,Brass,1.75f);
+        D.Print(Place.Tag,Left+69,CY+NoteY-24,19,Rail,0,false,false,479);
     }
-    else
-    {
-        Thames(D,X-439,Y-182,878,&Place,.8f);
-        D.Print(P.bTour?TEXT("沿河导览"):P.Stay96.bTransfer?TEXT("电梯抵达"):TEXT("前往街区"),X-430,Y-168,17,Gold);
-        D.Print(P.InRoom96()?FString(TEXT("沃克斯豪尔")):Place.Name,X-430,Y-110,41,Parchment,0,true,false,361);
-        D.Print(Place.Tag,X-428,Y-62,19,Oat,0,false,false,359);
-    }
-    const TCHAR* Status[]={TEXT("读取城市档案"),TEXT("查找周边街道"),TEXT("载入街区模型"),TEXT("准备街景与交通"),TEXT("检查落脚位置"),TEXT("准备视角")};
-    const double L=52,Y0=D.Y-66;
-    Thread(D,L,Y0-38,D.X-2*L,Line);
-    const double A=V.bReduced100?1.:.73+.27*cos(V.Time*4.);
-    D.Dot(L+6,Y0,5.5,Gold,A);
-    D.Print(P.bBooted&&!P.bContent?P.Hint:FString(Status[State]),L+26,Y0,18,Parchment);
-    D.Print(TEXT("© OpenStreetMap contributors"),D.X-L,Y0,13,Cold,2);
+    Dial(Left+20,BaseY,UI105.bReduced100?1.4:FPlatformTime::Seconds(),
+       [&](FVector2f A,FVector2f B,float Thick,uint32 Hue){D.Line(A.X,A.Y,B.X,B.Y,Hue,Thick);});
+    const int32 State=!P.bContent?0:P.WaitTicks<3?1:P.bStreaming?2:!P.Life.Ready()?3:P.bStand?4:5;
+    const TCHAR* Status[]={TEXT("读取城市档案"),TEXT("定位附近街道"),TEXT("载入街区建筑"),TEXT("准备街景与交通"),TEXT("检查落脚位置"),TEXT("准备视角")};
+    D.Print(P.bBooted&&!P.bContent?P.Hint:FString(Status[State]),Left+58,BaseY,21,Parch,0,false,false,612);
+    D.Print(TEXT("W E S T M I N S T E R    /    L O N D O N"),CX+1492,BaseY,15,Brass,2);
+    D.Print(TEXT("© OpenStreetMap contributors"),CX+1492,BaseY+26,12.25f,Rail,2);
 }
 
 void AThamesHUD::DrawWelcome(AThamesWalker& P,FThamesInk& D)
@@ -109,12 +110,13 @@ void AThamesHUD::DrawSettings(AThamesWalker& P,FThamesInk& D)
     auto& V=P.UI;auto& Q=P.Options;
     const double Blend=V.bReduced100?1.:Curve(V.Menu100);
     const bool Detailed=V.bPage100||V.bKeys;
-    const double Plane=V.bKeys?789.:Detailed?565.:494.;
+    const bool Fine105=V.bPage100&&!V.bKeys&&V.Phase100==2;
+    const double Plane=V.bKeys?789.:Fine105?674.:Detailed?565.:494.;
     const double Edge=Plane*Blend;const double X=64.+Edge-Plane;
     const double W=Plane-119.,R=X+W;
     const double T=(D.Y-1000)*.5;
     if(Edge<.1)return;
-    D.Box(0,0,Edge,D.Y,Navy,.966f);D.Box(Edge-1,0,1,D.Y,Cold,.55f);
+    D.Box(0,0,Edge,D.Y,Fine105?0x10171D:Navy,.966f);D.Box(Edge-1,0,1,D.Y,Cold,.55f);
     D.Box(X,61+T,38,3,Gold);
     if(!Detailed)
     {
@@ -176,14 +178,15 @@ void AThamesHUD::DrawSettings(AThamesWalker& P,FThamesInk& D)
         Foot(D,X,G+936,TEXT("Esc"),TEXT("返回"));
         return;
     }
-    static const TCHAR* Tabs[]={TEXT("自然环境"),TEXT("画面"),TEXT("声音与操作")};
+    static const TCHAR* Tabs[]={TEXT("自然环境"),TEXT("显示"),TEXT("画质"),TEXT("声音与操作")};
+    constexpr int TabIds105[]={WeatherTab100,GraphicsTab100,DetailTab105,StreetTab100};
     D.Box(X,G+222,W,1,Line);
-    for(int I=0;I<3;++I){
-        const double A=X+I*W/3;
+    for(int I=0;I<4;++I){
+        const double A=X+I*W/4;
         const bool Chosen=V.Phase100==I;
-        D.Print(Tabs[I],A+2,G+193,18.3f,Chosen?Parchment:D.Hot(WeatherTab100+I)?Gold:Cold,0,Chosen);
-        D.Hit(WeatherTab100+I,A,G+162,W/3-3,58);
-        if(Chosen)D.Box(A,G+220,I==2?92:I==0?80:45,3,Gold);
+        D.Print(Tabs[I],A+2,G+193,18.3f,Chosen?Parchment:D.Hot(TabIds105[I])?Gold:Cold,0,Chosen);
+        D.Hit(TabIds105[I],A,G+162,W/4-3,58);
+        if(Chosen)D.Box(A,G+220,I==3?92:I==0?80:41,3,Gold);
     }
     const double DY=G+261;
     auto Field=[&](int I,double Height,const TCHAR* Title,FString Value,const TCHAR* Key,int Id,bool Enabled=true)
@@ -218,18 +221,18 @@ void AThamesHUD::DrawSettings(AThamesWalker& P,FThamesInk& D)
     if(V.Phase100==1)
     {
         const FIntPoint Out=Q.DisplayPhase?Q.Pixels():Q.Output;
-        Field(0,63,TEXT("画质模式"),Q.Quality?TEXT("高保真摄影"):TEXT("实时漫游"),TEXT("F2"),Setup);
+        Field(0,63,TEXT("渲染模式"),Q.Quality?TEXT("高保真摄影"):TEXT("实时漫游"),TEXT("F2"),Setup);
         Field(1,63,TEXT("超分辨率"),Q.ResolveName(),TEXT("F3"),Setup+1);
         Field(2,63,TEXT("帧生成"),!Q.bFGCapable?TEXT("当前不可用"):(Q.DisplayPhase&&Q.bFrameGen)?TEXT("切换中"):Q.bUsingFG?TEXT("开启  2×"):TEXT("关闭"),TEXT("F4"),Setup+2,Q.bFGCapable);
         Field(3,63,TEXT("输出分辨率"),FString::Printf(TEXT("%d × %d"),Out.X,Out.Y),TEXT("F5"),Setup+3);
         Field(4,63,TEXT("帧率上限"),Q.CapName(),TEXT("F8"),Setup+6);
-        Field(5,63,TEXT("光影档位"),Q.Quality?TEXT("摄影 · 最高"):Q.WalkName(),TEXT("U"),Setup+10,!Q.Quality);
+        Field(5,63,TEXT("基础光影"),Q.Quality?TEXT("摄影"):Q.WalkName(),TEXT("U"),Setup+10,!Q.Quality);
         Field(6,63,TEXT("全局光照"),Q.LightName(),TEXT("L"),Setup+9);
         Field(7,63,TEXT("性能显示"),P.bStats?TEXT("开启"):TEXT("关闭"),TEXT("F6"),Setup+4);
         D.Print(V.Row100==Setup+2?TEXT("帧生成插入额外显示帧，实际渲染帧率见 F6"):TEXT("DLSS 在较低分辨率渲染后重建输出画面"),X,G+814,16.5,Water,0,false,false,W);
         D.Print(P.Meter.RenderWidth>0?FString::Printf(TEXT("内部   %d × %d      输出   %d × %d"),P.Meter.RenderWidth,P.Meter.RenderHeight,P.Meter.OutputWidth,P.Meter.OutputHeight):FString(TEXT("等待当前画面数据")),X,G+849,15.8,Cold,0,true);
     }
-    if(V.Phase100==2)
+    if(V.Phase100==3)
     {
         Field(0,49,TEXT("声音"),Q.Audio==2?TEXT("静音"):Q.Audio?TEXT("环境与配乐"):TEXT("城市环境"),TEXT("F10"),Setup+8);
         Field(1,49,TEXT("城市时间"),P.Life.bFrozen?TEXT("已暂停"):TEXT("流动"),TEXT("F9"),Setup+7);
@@ -247,10 +250,11 @@ void AThamesHUD::DrawSettings(AThamesWalker& P,FThamesInk& D)
         };
         Adjust(G+597,TEXT("第一人称视野"),TEXT(",   ."),FString::Printf(TEXT("%.0f°"),Q.WalkFov),NarrowLens,WidenLens);
         Adjust(G+648,TEXT("鼠标灵敏度"),TEXT("−  +"),FString::Printf(TEXT("%.0f%%"),Q.Sensitivity/.00107f),Slower,Faster);
-        D.Box(X,G+684,W,1,Line);
+        Adjust(G+699,TEXT("骑行音量"),TEXT(""),FString::Printf(TEXT("%d%%"),Q.CycleVolume105),Quieter105,Louder105);
+        D.Box(X,G+736,W,1,Line);
         const TCHAR* Names[]={TEXT("行人"),TEXT("车流"),TEXT("动物"),TEXT("河船")};
         for(int I=0;I<4;++I){
-            const double L=X+(I%2)*229,Y=G+740+(I/2)*66;
+            const double L=X+(I%2)*229,Y=G+774+(I/2)*66;
             const bool On=Q.Shows95(I),Here=V.Row100==Street95+I;
             D.Box(L,Y-26,213,52,Here?Gold:Harbour);
             D.Print(Names[I],L+15,Y,17.5f,Here?Navy:Milk);
@@ -259,5 +263,6 @@ void AThamesHUD::DrawSettings(AThamesWalker& P,FThamesInk& D)
         }
     }
     Thread(D,X,G+896,W,Line);
+    if(Fine105){ThamesLens105::Detail(D,Q,V,X,G,W);return;}
     Foot(D,X,G+937,TEXT("Tab"),TEXT("换页"));Foot(D,X+151,G+937,TEXT("Enter"),TEXT("调整"));Foot(D,X+327,G+937,TEXT("Esc"),TEXT("返回"));
 }

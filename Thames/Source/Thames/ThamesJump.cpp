@@ -166,12 +166,17 @@ void AThamesWalker::JumpMotion(float Delta)
                 auto& Bike104=Life.Rig.Bike;
                 const FVector Facing104=FRotator(0.,Bike104.Heading,0.).Vector();
                 double ContactTime104=1.;
-                if(LaneContact104(Feet,Facing104,D,0.,false,ContactTime104)){
+                FVector Wall105=FVector::ZeroVector;
+                const int32 Type105=LaneContact104(Feet,Facing104,D,0.,false,ContactTime104,&Wall105);
+                if(Type105){
+                    const FVector Inbound105=D;
                     D*=ContactTime104;
                     // Vertical motion continues even if the nose touches an obstacle.
                     // Free to rise past a stair edge, never warp to the takeoff point.
-                    if(Dz<=0.||AirAge>.12){Speed.X=Speed.Y=0.;Bike104.Speed=Bike104.Reverse99=0.;}
-                    Bike104.Stuck100=.42;++Blocked;
+                    if((Dz<=0.||AirAge>.12)&&!Deflect105(Inbound105,Wall105,4+Type105,false,true)){
+                        Speed.X=Speed.Y=0.;Bike104.Speed=Bike104.Reverse99=0.;Bike104.Stuck100=.42;
+                    }
+                    ++Blocked;
                 }
             }
             if(!Life.TrafficAhead(Feet,Feet+D)&&!Life.DoorBlocks(Feet,Feet+D))Feet+=D;

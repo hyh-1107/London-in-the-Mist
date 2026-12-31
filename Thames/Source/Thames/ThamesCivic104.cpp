@@ -1,5 +1,6 @@
 #include "ThamesCivic104.h"
 #include "ThamesLife.h"
+#include "ThamesJunction105.h"
 #include "ThamesMetro.h"
 #include "ThamesDistrict.h"
 #include "ThamesEvents96.h"
@@ -108,6 +109,7 @@ void FThamesQuarter104::Open(FThamesLife& Life)
         return;
     }
     // A station, row of shops and riverside crowd share a single bounded pool.
+    if(Life.Junctions105)Life.Junctions105->Populate(*this);
     Density=24;Ensemble.SetNum(Density);
     Priority.Reserve(128);List.Reserve(256);Hearing.Reserve(30);
 }
@@ -147,7 +149,7 @@ void FThamesQuarter104::Tick(FThamesLife& Life,const FVector& SurfaceView,double
     using namespace City104;
     TRACE_CPUPROFILER_EVENT_SCOPE(Thames_LocalActivities);
     if(!bLoaded)return;
-    if(!Life.Settings->Shows95(0)||Life.Settings->bIsolatePeople||Life.Settings->bNoLife){
+    if(Life.ClosedRoad96||!Life.Settings->Shows95(0)||Life.Settings->bIsolatePeople||Life.Settings->bNoLife){
         if(Playing||Refresh>=0.)Stop();return;
     }
     if(!Skin){
@@ -258,6 +260,7 @@ void FThamesQuarter104::Scan(FThamesLife& Life,const FVector& Eye)
         }
         if(C.Family()==Area::Train&&(Vertical>519.||(!FixedFrame&&FVector::Dist2D(Eye,Pos)<61.)))continue;
         Shot.Score=Shot.Range+FMath::Max(0.,Vertical-235.)*.74+HiddenRoom-(Kept?358.:0.)-(Key?451.:0.)-(Playground?500.:0.)+(Seat?265.:0.)+(Lane?425.:0.);
+        if(C.Signal105>=0)Shot.Score-=Shot.Frame.Velocity>0.?1200.:535.;
         Priority.Add(MoveTemp(Shot));
     }
     Priority.Sort([](const FSpot& A,const FSpot& B){return A.Score==B.Score?A.Key<B.Key:A.Score<B.Score;});
@@ -382,6 +385,9 @@ void FThamesQuarter104::Show(FThamesLife& Life,const FVector& Eye,double Dt)
         const double Spin=FMath::FindDeltaAngleDegrees(Person->Yaw,V.Face);
         Person->Yaw+=FMath::Clamp(Spin,-280.*Dt,280.*Dt);
         Person->Position=StopAt;
+        if(C.Signal105>=0&&Life.Junctions105&&Life.Junctions105->bAudit&&Life.Seconds>=Life.Junctions105->Audit)
+            THAMES_EVENT96(Display,TEXT("FOOT105 t=%.3f site=%d seed=%d x=%.1f y=%.1f speed=%.2f"),
+                Life.Seconds,C.Signal105,C.Seed,StopAt.X,StopAt.Y,V.Velocity);
         const bool Close=D<1240.,Action=C.Family()==Area::Play||C.Family()==Area::Deck||C.Job==Act::RideEye||C.Job==Act::Train;
         if(Fresh||Time>=Person->Due||FVector::DistSquared(StopAt,Person->LastShown)>FMath::Square(Close?2.:15.)){
             const int32 Old=SkinMesh->GetForcedLOD();

@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "ThamesSitter102.h"
+#include "ThamesVisual105.h"
 
 class APlayerController;
 class UWorld;
@@ -18,10 +19,20 @@ struct FThamesOptions
         return Lumen==2?TEXT("间接光＋场景反射"):Lumen==1?TEXT("间接光＋屏幕反射"):TEXT("关闭");
     }
     int32 WalkStyle=1;      // Light, grass shadow casting and distant wind. Photo has its own full preset.
+    FThamesVisual105 Tune105;
+    FThamesVisual105::View Visual105() const {return Tune105.Read(Quality,WalkStyle,Lumen);}
+    void SetVisual105(int32 K,int32 Value){
+        if(K<0)Tune105.Choose(Value,Quality,WalkStyle,Lumen);
+        else Tune105.Edit(K,Value,Quality,WalkStyle,Lumen);
+    }
+    FThamesVisual105 Initial105;
+    int32 BasePhoto105=0,BaseWalk105=0,BaseGI105=-1;
+    void Remember105(){Initial105=Tune105;BasePhoto105=Quality;BaseWalk105=WalkStyle;BaseGI105=Lumen;}
+    void Restore105(){Tune105=Initial105;Quality=BasePhoto105;WalkStyle=BaseWalk105;Lumen=BaseGI105;}
     int32 TrialLampLimit=-1;
     const TCHAR* WalkName() const {return WalkStyle==0?TEXT("精细"):WalkStyle==1?TEXT("均衡"):TEXT("流畅");}
     int32 Preset=0;
-    int32 Audio=0;
+    int32 Audio=0,CycleVolume105=60;
     bool bStill100=false;
     int32 Cap=0;
     // Negative selects the calibrated cap. Manual targets remain absolute

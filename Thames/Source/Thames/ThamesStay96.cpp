@@ -168,7 +168,10 @@ void AThamesWalker::StayKeys96(APlayerController* PC,float Delta)
             if(Ride96.Active()){
                 if(Code==RetryGate)Intent=EKeys::R;
                 if(Code==RestartRide)Intent=EKeys::Z;
-                if(Code==LeaveRide)Intent=EKeys::X;
+                if(Code==LeaveRide){
+                    EndStay96(false);Speed=Ride96.PauseSpeed99;
+                    StopCircuit96(true);return;
+                }
             }else{
                 if(Code>=CourseAt&&Code<CourseAt+ThamesCircuit96::RaceCount98()){
                     St.Choice=Code-CourseAt;
